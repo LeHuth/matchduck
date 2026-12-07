@@ -1,0 +1,33 @@
+import { open } from "@tauri-apps/plugin-dialog";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { isTauri } from "./api";
+
+/** Native file picker in Tauri; in a browser the dev server can only read paths typed in. */
+export async function pickDataFiles(): Promise<string[]> {
+  if (!isTauri) {
+    const typed = window.prompt("Path to a CSV or Excel file, as seen by the dev server:");
+    return typed?.trim() ? [typed.trim()] : [];
+  }
+  const picked = await open({
+    multiple: true,
+    directory: false,
+    filters: [
+      { name: "CSV and Excel files", extensions: ["csv", "tsv", "txt", "xlsx"] },
+      { name: "All files", extensions: ["*"] },
+    ],
+  });
+  return picked ?? [];
+}
+
+/** Calls `onDrop` with every file dropped onto the window (Tauri only). */
+export async function listenForDroppedFiles(onDrop: (paths: string[]) => void, onHover: (hovering: boolean) => void) {
+  if (!isTauri) return;
+  await getCurrentWebview().onDragDropEvent((event) => {
+    if (event.payload.type === "over" || event.payload.type === "enter") onHover(true);
+    else if (event.payload.type === "leave") onHover(false);
+    else if (event.payload.type === "drop") {
+      onHover(false);
+      if (event.payload.paths.length) onDrop(event.payload.paths);
+    }
+  });
+}

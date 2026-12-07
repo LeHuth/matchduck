@@ -1,0 +1,15 @@
+[package]
+name = "matchduck-core"
+description = "DuckDB session, the command dispatcher, and the MCP tools of matchduck."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+calamine = "0.40.0"
+chrono = "0.4"
+# Bundled so the app needs no system libduckdb; the first build compiles DuckDB (several minutes).
+duckdb = { version = "1.20001.0", features = ["bundled"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror = "2"

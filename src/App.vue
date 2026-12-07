@@ -1,0 +1,200 @@
+<script setup lang="ts">
+import { onMounted, ref } from "vue";
+import { ChevronRight, FileUp, X } from "lucide-vue-next";
+import TableSidebar from "./components/TableSidebar.vue";
+import ImportDialog from "./components/ImportDialog.vue";
+import ImportReport from "./components/ImportReport.vue";
+import MatrixView from "./views/MatrixView.vue";
+import QueryView from "./views/QueryView.vue";
+import RelationsView from "./views/RelationsView.vue";
+import StartView from "./views/StartView.vue";
+import TableView from "./views/TableView.vue";
+import { errorMessage, startImport, refreshRelations, refreshStatus, refreshTables, selectedTable, state } from "./store";
+import { listenForDroppedFiles } from "./pickFiles";
+
+const dropHover = ref(false);
+
+onMounted(async () => {
+  try {
+    await Promise.all([refreshStatus(), refreshTables(), refreshRelations()]);
+  } catch (error) {
+    state.notice = errorMessage(error);
+  }
+  await listenForDroppedFiles(
+    (paths) => startImport(paths),
+    (hovering) => (dropHover.value = hovering),
+  );
+});
+</script>
+
+<template>
+  <div class="layout">
+    <TableSidebar />
+    <main class="panel">
+      <header class="topbar">
+        <button class="crumb" @click="state.page = 'start'">matchduck</button>
+        <template v-if="selectedTable">
+          <ChevronRight :size="14" class="crumb-separator" />
+          <span class="crumb current">{{ selectedTable.name }}</span>
+        </template>
+        <template v-else-if="state.page === 'relations'">
+          <ChevronRight :size="14" class="crumb-separator" />
+          <span class="crumb current">Relations</span>
+        </template>
+        <template v-else-if="state.page === 'matrix'">
+          <ChevronRight :size="14" class="crumb-separator" />
+          <span class="crumb current">Matrix</span>
+        </template>
+        <template v-else-if="state.page === 'query'">
+          <ChevronRight :size="14" class="crumb-separator" />
+          <span class="crumb current">Query</span>
+        </template>
+      </header>
+
+      <div v-if="state.notice" class="notice">
+        <span>{{ state.notice }}</span>
+        <button class="icon-button" @click="state.notice = null"><X :size="13" /></button>
+      </div>
+      <ImportReport v-if="state.lastImport" :outcomes="state.lastImport" />
+
+      <Transition name="fade">
+        <div v-if="state.importing || state.changingRelations" class="progress" role="progressbar" aria-label="Working">
+          <span />
+        </div>
+      </Transition>
+
+      <section class="content">
+        <TableView v-if="selectedTable" :key="selectedTable.name" :table="selectedTable" />
+        <RelationsView v-else-if="state.page === 'relations'" />
+        <QueryView v-else-if="state.page === 'query'" />
+        <MatrixView v-else-if="state.page === 'matrix'" />
+        <StartView v-else />
+      </section>
+
+      <ImportDialog v-if="state.pendingImport" :key="state.pendingImport.paths.join('|')" :plan="state.pendingImport.plan" />
+
+      <div v-if="dropHover" class="drop-overlay">
+        <FileUp :size="22" />
+        Drop CSV or Excel files to import them
+      </div>
+    </main>
+  </div>
+</template>
+
+<style scoped>
+.layout {
+  display: flex;
+  height: 100%;
+}
+
+.panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  margin: 8px 8px 8px 0;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
+  overflow: hidden;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 46px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--panel-border);
+  flex: none;
+}
+
+.crumb {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+}
+
+.crumb.current {
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.crumb-separator {
+  color: var(--text-3);
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 14px 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--band);
+  border: 1px solid var(--panel-border);
+  overflow-wrap: anywhere;
+}
+
+.content {
+  flex: 1;
+  overflow: auto;
+  padding: 10px 14px 16px;
+}
+
+.progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  overflow: hidden;
+  z-index: 6;
+}
+
+.progress span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  background: var(--text-2);
+  animation: progress-slide 1.1s ease-in-out infinite;
+}
+
+@keyframes progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 200ms ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+.drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  background: var(--panel);
+  border: 2px dashed var(--focus);
+  border-radius: 10px;
+  color: var(--text-2);
+  font-weight: 500;
+}
+</style>

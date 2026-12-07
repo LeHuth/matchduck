@@ -1,0 +1,203 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from "vue";
+import { Trash2 } from "lucide-vue-next";
+import ResultGrid from "../components/ResultGrid.vue";
+import { api } from "../api";
+import { errorMessage, refreshMatrix, removeFromMatrix, state } from "../store";
+import type { QueryResult } from "../types";
+
+const matrix = ref<QueryResult | null>(null);
+const confirming = ref<string | null>(null);
+
+const unresolvedByCustomer = computed(() => {
+  const groups = new Map<string, typeof state.matrix.unresolved>();
+  for (const open of state.matrix.unresolved) {
+    groups.set(open.customer, [...(groups.get(open.customer) ?? []), open]);
+  }
+  return groups;
+});
+
+/** The view exists once a customer has pairs; it shows at most the first 1,000 rows here. */
+async function loadMatrix() {
+  if (!state.matrix.customers.some((customer) => customer.pairs > 0)) {
+    matrix.value = null;
+    return;
+  }
+  try {
+    matrix.value = await api.query("SELECT * FROM matching_matrix");
+  } catch (error) {
+    state.notice = errorMessage(error);
+  }
+}
+
+async function remove(customer: string) {
+  confirming.value = null;
+  await removeFromMatrix(customer);
+}
+
+onMounted(async () => {
+  try {
+    await refreshMatrix();
+  } catch (error) {
+    state.notice = errorMessage(error);
+  }
+});
+watch(() => state.matrix, loadMatrix, { immediate: true });
+</script>
+
+<template>
+  <div class="matrix">
+    <header>
+      <h1>Matching matrix</h1>
+      <p class="muted">
+        Which theater ID of each customer belongs to which SHARC Kino ID. Add a customer from a match on the Query page:
+        match SHARC and the customer's table on the FFA number, then click <strong>Add to matrix</strong>. In SQL and
+        Beekeeper, the matrix is the view <code>matching_matrix</code>; the pairs are in <code>matchduck_matches</code>.
+      </p>
+    </header>
+
+    <section class="card">
+      <div class="card-header">
+        <span class="card-title">Customers</span>
+      </div>
+      <p v-if="!state.matrix.customers.length" class="muted">No customers yet.</p>
+      <table v-else class="list">
+        <thead>
+          <tr>
+            <th>Customer</th>
+            <th class="number">Pairs</th>
+            <th class="number">Ambiguous</th>
+            <th>Matched by</th>
+            <th>Added (UTC)</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="customer in state.matrix.customers" :key="customer.customer">
+            <td class="strong">{{ customer.customer }}</td>
+            <td class="number">{{ customer.pairs.toLocaleString() }}</td>
+            <td class="number" :class="{ warn: customer.unresolved }">{{ customer.unresolved.toLocaleString() }}</td>
+            <td class="mono muted">{{ customer.matchedBy }}</td>
+            <td class="muted">{{ customer.matchedAt }}</td>
+            <td class="actions">
+              <template v-if="confirming === customer.customer">
+                <button class="pill danger" @click="remove(customer.customer)">Remove</button>
+                <button class="pill" @click="confirming = null">Cancel</button>
+              </template>
+              <button v-else class="icon-button" title="Remove from the matrix" @click="confirming = customer.customer">
+                <Trash2 :size="13" />
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section v-if="state.matrix.unresolved.length" class="card">
+      <div class="card-header">
+        <span class="card-title">Ambiguous, left out</span>
+        <span class="muted">resolve them in the data and add the customer again</span>
+      </div>
+      <div v-for="[customer, openPairs] in unresolvedByCustomer" :key="customer" class="group">
+        <h2>{{ customer }}</h2>
+        <table class="list">
+          <thead>
+            <tr>
+              <th>SHARC Kino ID</th>
+              <th>{{ customer }} theater ID</th>
+              <th>Why</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="open in openPairs" :key="`${open.sharcKinoId}|${open.customerTheaterId}`">
+              <td class="mono">{{ open.sharcKinoId }}</td>
+              <td class="mono">{{ open.customerTheaterId }}</td>
+              <td class="muted">{{ open.reason }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section v-if="matrix" class="card">
+      <div class="card-header">
+        <span class="card-title">Matrix</span>
+        <span class="muted">{{ matrix.rows.length.toLocaleString() }}{{ matrix.truncated ? "+" : "" }} SHARC cinemas</span>
+      </div>
+      <ResultGrid :result="matrix" />
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.matrix {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+h1 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+h2 {
+  margin: 8px 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+p {
+  margin: 0;
+}
+
+.list {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.list th,
+.list td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.list th {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.list tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.list th.number {
+  text-align: right;
+}
+
+.strong {
+  font-weight: 500;
+}
+
+.warn {
+  color: var(--warn);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.group + .group {
+  margin-top: 8px;
+}
+</style>
