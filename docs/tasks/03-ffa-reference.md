@@ -171,7 +171,7 @@ TOBIS tables are `tobis_dbo_Theater_2026_12_07_123050`, `…_Adresse_…`, and
 Import the files (README, end-to-end check), then set `SHARC` with both sheets
 and `TOBIS` as a `Vs` source. Compare with the Data section: SHARC about 1,177
 cinemas and 1,153 distinct numbers, TOBIS 1,267 rows and 1,264 distinct
-numbers, 1,544 numbers in total.
+numbers, 1,545 numbers in total.
 
 Then measure the matcher, and put the numbers in your report: of the numbers
 that both sources hold exactly once (860), how many pairs compare `Same`,

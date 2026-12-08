@@ -127,3 +127,247 @@ export interface RelationsOverview {
   relations: RelationStatus[];
   suggestions: Relation[];
 }
+
+/** A field the table has no column for is null; a required one it couldn't find is "". */
+export interface FlatColumns {
+  id: string;
+  name: string;
+  ffa: string;
+  street: string | null;
+  postalCode: string | null;
+  city: string | null;
+}
+
+/** Where a list of cinemas comes from: one table with a column per field, or a VS dump. */
+export type TheaterSource =
+  | { kind: "flat"; table: string; columns: FlatColumns }
+  | { kind: "vs"; theater: string; address: string; city: string };
+
+export interface ReferenceSource {
+  name: string;
+  tables: TheaterSource[];
+}
+
+export interface ReferenceSourceSummary extends ReferenceSource {
+  cinemas: number;
+  withNumber: number;
+  distinctNumbers: number;
+  /** UTC, minutes; null before the first load. */
+  loadedAt: string | null;
+  missingTables: string[];
+}
+
+export type ReferenceIssueKind = "invalidNumber" | "unusualNumber" | "numberReused" | "numberDisputed" | "cinemaDisputed";
+
+export interface IssueSide {
+  source: string;
+  id: string;
+  name: string;
+  street: string;
+  postalCode: string;
+  city: string;
+  /** The number as the source wrote it. */
+  ffa: string;
+}
+
+export interface ReferenceIssue {
+  kind: ReferenceIssueKind;
+  /** Null for invalidNumber and cinemaDisputed. */
+  ffaNr: number | null;
+  detail: string;
+  a: IssueSide;
+  /** Null for invalidNumber and unusualNumber. */
+  b: IssueSide | null;
+}
+
+export interface ReferenceOverview {
+  sources: ReferenceSourceSummary[];
+  numbers: { total: number; confirmed: number; single: number; disputed: number };
+  issues: ReferenceIssue[];
+}
+
+/** What the fill does with one theater's FFA number. */
+export type FillStatus = "hasNumber" | "differs" | "auto" | "review" | "none" | "closed";
+
+export type FillDecision = { kind: "accept"; ffaNr: number } | { kind: "reject" };
+
+export type DecidedBy = "person" | "assistant";
+
+/** A stored decision. The assistant's counts at once and stays unconfirmed until a person confirms it. */
+export type FillRowDecision = FillDecision & { by: DecidedBy; note: string | null; confirmed: boolean };
+
+/** theaterRight: the theater's own number looks right; referenceRight: the reference's does. */
+export type AssessmentVerdict = "theaterRight" | "referenceRight" | "unclear";
+
+/** What someone thinks of a difference; no number changes. */
+export interface FillAssessment {
+  verdict: AssessmentVerdict;
+  note: string | null;
+  by: DecidedBy;
+  confirmed: boolean;
+}
+
+export interface FillCounts {
+  theaters: number;
+  hasNumber: number;
+  differs: number;
+  auto: number;
+  review: number;
+  none: number;
+  /** Theaters the customer's data marks as closed; they are left alone. */
+  closed: number;
+  accepted: number;
+  rejected: number;
+  /** Decisions for theaters that have a number now, or that the last run didn't read, and assessments for theaters that no longer differ. */
+  obsolete: number;
+  /** The numbers the export writes. */
+  toFill: number;
+  /** Of toFill, the numbers the assistant accepted and no person confirmed. */
+  toFillAssistant: number;
+  /** The assistant's unconfirmed decisions on review rows. */
+  assistantDecisions: number;
+  /** The assistant's unconfirmed assessments of current differences. */
+  assistantAssessments: number;
+  /** Assessments of current differences. */
+  assessed: number;
+}
+
+/** The auto rules applied to the theaters that already have a number. */
+export interface FillCheck {
+  known: number;
+  correct: number;
+  wrong: number;
+  undecided: number;
+}
+
+export interface FillCustomer {
+  customer: string;
+  source: TheaterSource;
+  /** UTC, minutes; null before the first run. */
+  ranAt: string | null;
+  /** Set when the customer's tables are missing; the counts are then from the last run. */
+  problem: string | null;
+  counts: FillCounts;
+  check: FillCheck;
+}
+
+export type FillVerdict = "same" | "sameAddress" | "sameName";
+
+export interface FillCandidate {
+  ffaNr: number;
+  verdict: FillVerdict;
+  score: number;
+  numberStatus: "confirmed" | "single" | "disputed";
+  source: string;
+  id: string;
+  name: string;
+  street: string;
+  postalCode: string;
+  city: string;
+}
+
+export interface FillRow {
+  theaterId: string;
+  name: string;
+  street: string;
+  postalCode: string;
+  city: string;
+  /** Null for no number, and for a value that isn't a number (status differs). */
+  currentFfa: number | null;
+  status: FillStatus;
+  reason: string | null;
+  proposedFfa: number | null;
+  /** Another theater of the customer already has the proposed number. */
+  numberInUse: boolean;
+  /** The customer's theaters that hold the proposed number; empty when none. */
+  numberHolders: string[];
+  decision: FillRowDecision | null;
+  assessment: FillAssessment | null;
+  candidates: FillCandidate[];
+}
+
+/** One table's part of a source row: column and value, NULL, empty text, and binary values left out. */
+export interface DetailRecordPart {
+  table: string;
+  fields: { column: string; value: unknown }[];
+}
+
+/** The rows of a source table with one ID; each row is its parts (for a VS dump the theater, address, and town). */
+export interface DetailSourceRows {
+  table: string | null;
+  /** How many rows have the ID; `rows` holds the first ten. */
+  total: number;
+  rows: DetailRecordPart[][];
+  /** Why the rows can't be shown, such as a deleted table. */
+  problem: string | null;
+}
+
+export interface DetailNumber {
+  ffaNr: number;
+  /** Null when the reference no longer has the number. */
+  status: "confirmed" | "single" | "disputed" | null;
+  /** Every reference row with the number. */
+  holders: IssueSide[];
+  issues: { kind: ReferenceIssueKind; detail: string }[];
+}
+
+export interface DetailNearMiss {
+  ffaNr: number;
+  source: string;
+  id: string;
+  name: string;
+  street: string;
+  postalCode: string;
+  city: string;
+  nameScore: number;
+  streetScore: number;
+}
+
+export interface DetailOtherTheater {
+  theaterId: string;
+  name: string;
+  street: string;
+  postalCode: string;
+  city: string;
+  currentFfa: number | null;
+  status: FillStatus;
+  relation: "candidateNumber" | "same" | "sameAddress";
+}
+
+/** The context of one theater of the fill, for reading before a decision. */
+export interface FillDetails {
+  customer: string;
+  theaterId: string;
+  theater: DetailSourceRows;
+  row: FillRow;
+  /** In the order of `row.candidates`. */
+  candidates: { ffaNr: number; source: string; id: string; sourceRows: DetailSourceRows }[];
+  numbers: DetailNumber[];
+  nearMisses: DetailNearMiss[];
+  otherTheaters: DetailOtherTheater[];
+}
+
+/** Where the export writes; defaults dbo.Theater, TheaterID, FFANr. */
+export interface ExportTarget {
+  table: string;
+  idColumn: string;
+  ffaColumn: string;
+}
+
+export interface ExportResult {
+  /** The paths written. */
+  script: string;
+  undoScript: string;
+  report: string;
+  /** The rows of the view matchduck_fill_conflicts for the customer. */
+  conflicts: string;
+  /** All fills, the assistant's unconfirmed ones included. */
+  filled: number;
+  /** Fills the assistant accepted and no person confirmed. */
+  filledAssistant: number;
+  differs: number;
+  reviewOpen: number;
+  rejected: number;
+  noMatch: number;
+  closed: number;
+}

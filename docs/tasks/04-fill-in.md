@@ -186,6 +186,22 @@ more than a handful of `wrong`, look at them: each is either a real difference
 in the data, which is what `differs` is for, or a matcher weakness to fix in
 `address-match` with a test.
 
+Measured with the finished `address-match` crate and a simplified form of the
+`auto` rules, TOBIS against the SHARC cinemas only (2026-12-08):
+
+- Of the 1,267 theaters with a number: 534 correct, 44 wrong, 296 for review,
+  393 without a candidate. In all 44 wrong cases SHARC doesn't know the TOBIS
+  number at all: the same cinema at the same address carries another number
+  there, often a neighbouring one (`1971`/`1972`) or a typing slip
+  (`15130`/`1513`). They are differences in the data, not matcher errors.
+- On the 860 numbers that each source holds exactly once: 528 correct, 0
+  wrong.
+- Of the 950 theaters without a number: 97 fills, 15 more whose number is
+  already in use, 113 for review.
+
+Your counts will differ somewhat, because the real rules also use the number
+status. A large difference needs an explanation in your report.
+
 ## Out of scope
 
 The UI (task 7) and writing files (task 5).

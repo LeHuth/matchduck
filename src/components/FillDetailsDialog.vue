@@ -1,0 +1,273 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import ModalDialog from "./ModalDialog.vue";
+import FillSourceRows from "./FillSourceRows.vue";
+import { closeFillDetails, state } from "../store";
+import type { DetailOtherTheater, FillRow, FillStatus, FillVerdict, ReferenceIssueKind } from "../types";
+
+defineProps<{ docked?: boolean }>();
+
+/** Everything known about one theater, for reading before a decision; the decisions stay on the page. */
+const details = computed(() => state.fill.details);
+const data = computed(() => details.value?.data ?? null);
+const title = computed(() => {
+  const row = data.value?.row;
+  return row ? `Details of ${row.name || "no name"}, ID ${row.theaterId}` : `Details of theater ${details.value?.theaterId ?? ""}`;
+});
+
+const verdicts: Record<FillVerdict, string> = {
+  same: "same cinema",
+  sameAddress: "same address, other name",
+  sameName: "same name, other address",
+};
+const statuses: Record<FillStatus, string> = {
+  hasNumber: "has a number",
+  differs: "differs from the reference",
+  auto: "filled automatically",
+  review: "in the review",
+  none: "no match",
+  closed: "closed, left alone",
+};
+const relations: Record<DetailOtherTheater["relation"], string> = {
+  candidateNumber: "has a candidate's number",
+  same: "same cinema",
+  sameAddress: "same address, other name",
+};
+const issueKinds: Record<ReferenceIssueKind, string> = {
+  invalidNumber: "invalid number",
+  unusualNumber: "unusual number",
+  numberReused: "used twice in one source",
+  numberDisputed: "number disputed",
+  cinemaDisputed: "cinema disputed",
+};
+
+const town = (postalCode: string, city: string) => [postalCode, city].filter(Boolean).join(" ");
+const address = (place: { street: string; postalCode: string; city: string }) =>
+  [place.street, town(place.postalCode, place.city)].filter(Boolean).join(", ");
+const by = (decided: { by: string; confirmed: boolean }) =>
+  decided.by === "person" ? "person" : decided.confirmed ? "assistant, confirmed" : "assistant";
+const decisionText = (row: FillRow) =>
+  row.decision?.kind === "accept" ? `Accepted ${row.decision.ffaNr}` : "Left without a number";
+</script>
+
+<template>
+  <ModalDialog :title="title" wide :docked="docked" @close="closeFillDetails">
+    <p v-if="details?.error" class="error">{{ details.error }}</p>
+    <p v-else-if="!data" class="muted">Loading…</p>
+
+    <div v-else class="details">
+      <section>
+        <h3>Theater</h3>
+        <p>
+          <span class="strong">{{ statuses[data.row.status] }}</span>
+          <template v-if="data.row.currentFfa !== null">, FFA {{ data.row.currentFfa }}</template>
+          <template v-if="data.row.proposedFfa !== null">, proposed {{ data.row.proposedFfa }}</template>
+        </p>
+        <p v-if="data.row.reason" class="muted">{{ data.row.reason }}</p>
+        <p v-if="data.row.decision">
+          <span class="tag">{{ by(data.row.decision) }}</span> {{ decisionText(data.row) }}
+          <span v-if="data.row.decision.note" class="muted">{{ data.row.decision.note }}</span>
+        </p>
+        <p v-if="data.row.assessment">
+          <span class="tag">{{ by(data.row.assessment) }}</span> Assessment: {{ data.row.assessment.verdict }}
+          <span v-if="data.row.assessment.note" class="muted">{{ data.row.assessment.note }}</span>
+        </p>
+        <FillSourceRows :rows="data.theater" />
+      </section>
+
+      <section>
+        <h3>Candidates</h3>
+        <p v-if="!data.candidates.length" class="muted">No candidate.</p>
+        <div v-for="(candidate, index) in data.candidates" :key="`${candidate.source}|${candidate.id}|${candidate.ffaNr}`" class="block">
+          <p class="block-head">
+            <span class="strong">{{ candidate.source }} <span class="mono">{{ candidate.id }}</span></span>
+            <span class="mono strong">FFA {{ candidate.ffaNr }}</span>
+            <template v-if="data.row.candidates[index]">
+              <span>{{ verdicts[data.row.candidates[index].verdict] }}</span>
+              <span class="muted">score {{ data.row.candidates[index].score.toFixed(2) }}</span>
+              <span v-if="data.row.candidates[index].numberStatus === 'disputed'" class="warn">number disputed</span>
+            </template>
+          </p>
+          <FillSourceRows :rows="candidate.sourceRows" />
+        </div>
+      </section>
+
+      <section v-if="data.numbers.length">
+        <h3>Who else has the number</h3>
+        <div v-for="number in data.numbers" :key="number.ffaNr" class="block">
+          <p class="block-head">
+            <span class="mono strong">FFA {{ number.ffaNr }}</span>
+            <span :class="{ warn: number.status === 'disputed' }">{{ number.status ?? "no longer in the reference" }}</span>
+          </p>
+          <div class="scroll">
+            <table v-if="number.holders.length" class="list">
+              <thead>
+                <tr><th>Source</th><th>Name</th><th>Address</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="holder in number.holders" :key="`${holder.source}|${holder.id}`">
+                  <td>{{ holder.source }} <span class="mono muted">{{ holder.id }}</span></td>
+                  <td>{{ holder.name }}</td>
+                  <td>{{ address(holder) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <ul v-if="number.issues.length" class="issues">
+            <li v-for="(issue, issueIndex) in number.issues" :key="issueIndex">
+              <span class="tag open">{{ issueKinds[issue.kind] }}</span> {{ issue.detail }}
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section>
+        <h3>Near misses</h3>
+        <p class="muted note">Reference cinemas in the same town whose name or street comes close, but that didn't match.</p>
+        <p v-if="!data.nearMisses.length" class="muted">None.</p>
+        <div v-else class="scroll">
+          <table class="list">
+            <thead>
+              <tr><th class="number">FFA</th><th>Source</th><th>Name</th><th>Address</th><th class="number">Name, street</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="miss in data.nearMisses" :key="`${miss.source}|${miss.id}|${miss.ffaNr}`">
+                <td class="number mono">{{ miss.ffaNr }}</td>
+                <td>{{ miss.source }} <span class="mono muted">{{ miss.id }}</span></td>
+                <td>{{ miss.name }}</td>
+                <td>{{ address(miss) }}</td>
+                <td class="number muted">{{ miss.nameScore.toFixed(2) }}, {{ miss.streetScore.toFixed(2) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section>
+        <h3>Other theaters of {{ data.customer }}</h3>
+        <p v-if="!data.otherTheaters.length" class="muted">None has a candidate's number or the same address.</p>
+        <div v-else class="scroll">
+          <table class="list">
+            <thead>
+              <tr><th>Theater</th><th>Address</th><th class="number">FFA</th><th>Status</th><th>Why</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="other in data.otherTheaters" :key="other.theaterId">
+                <td>{{ other.name || "no name" }} <span class="mono muted">ID {{ other.theaterId }}</span></td>
+                <td>{{ address(other) }}</td>
+                <td class="number mono">{{ other.currentFfa ?? "" }}</td>
+                <td>{{ statuses[other.status] }}</td>
+                <td>{{ relations[other.relation] }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <template #footer>
+      <button class="pill" @click="closeFillDetails">Close</button>
+    </template>
+  </ModalDialog>
+</template>
+
+<style scoped>
+p {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.details {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+section {
+  min-width: 0;
+}
+
+h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.strong {
+  font-weight: 500;
+}
+
+.note {
+  font-size: 12px;
+}
+
+.warn {
+  color: var(--warn);
+}
+
+.error {
+  color: var(--bad);
+  font-size: 12px;
+}
+
+.block {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.block-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+.list {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.list th,
+.list td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.list th {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.list tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.list .number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.issues {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.issues li {
+  overflow-wrap: anywhere;
+}
+
+.issues li + li {
+  margin-top: 4px;
+}
+</style>

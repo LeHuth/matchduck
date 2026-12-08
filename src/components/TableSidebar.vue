@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { GitFork, Grid3x3, LoaderCircle, Plus, SquareTerminal, Table2 } from "lucide-vue-next";
+import { BookMarked, GitFork, Grid3x3, ListChecks, LoaderCircle, Plus, SquareTerminal, Table2 } from "lucide-vue-next";
 import { startImport, showTable, state } from "../store";
 import { pickDataFiles } from "../pickFiles";
 
@@ -19,6 +19,14 @@ async function pickAndImport() {
       <button class="nav-item" :class="{ active: state.page === 'query' }" @click="state.page = 'query'">
         <SquareTerminal :size="15" :stroke-width="1.8" />
         <span class="table-name">Query</span>
+      </button>
+      <button class="nav-item" :class="{ active: state.page === 'reference' }" @click="state.page = 'reference'">
+        <BookMarked :size="15" :stroke-width="1.8" />
+        <span class="table-name">Reference</span>
+      </button>
+      <button class="nav-item" :class="{ active: state.page === 'fill' }" @click="state.page = 'fill'">
+        <ListChecks :size="15" :stroke-width="1.8" />
+        <span class="table-name">Fill</span>
       </button>
       <button class="nav-item" :class="{ active: state.page === 'matrix' }" @click="state.page = 'matrix'">
         <Grid3x3 :size="15" :stroke-width="1.8" />

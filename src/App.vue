@@ -4,8 +4,10 @@ import { ChevronRight, FileUp, X } from "lucide-vue-next";
 import TableSidebar from "./components/TableSidebar.vue";
 import ImportDialog from "./components/ImportDialog.vue";
 import ImportReport from "./components/ImportReport.vue";
+import FillView from "./views/FillView.vue";
 import MatrixView from "./views/MatrixView.vue";
 import QueryView from "./views/QueryView.vue";
+import ReferenceView from "./views/ReferenceView.vue";
 import RelationsView from "./views/RelationsView.vue";
 import StartView from "./views/StartView.vue";
 import TableView from "./views/TableView.vue";
@@ -41,6 +43,14 @@ onMounted(async () => {
           <ChevronRight :size="14" class="crumb-separator" />
           <span class="crumb current">Relations</span>
         </template>
+        <template v-else-if="state.page === 'reference'">
+          <ChevronRight :size="14" class="crumb-separator" />
+          <span class="crumb current">Reference</span>
+        </template>
+        <template v-else-if="state.page === 'fill'">
+          <ChevronRight :size="14" class="crumb-separator" />
+          <span class="crumb current">Fill</span>
+        </template>
         <template v-else-if="state.page === 'matrix'">
           <ChevronRight :size="14" class="crumb-separator" />
           <span class="crumb current">Matrix</span>
@@ -58,7 +68,12 @@ onMounted(async () => {
       <ImportReport v-if="state.lastImport" :outcomes="state.lastImport" />
 
       <Transition name="fade">
-        <div v-if="state.importing || state.changingRelations" class="progress" role="progressbar" aria-label="Working">
+        <div
+          v-if="state.importing || state.changingRelations || state.changingReference || state.fill.running"
+          class="progress"
+          role="progressbar"
+          aria-label="Working"
+        >
           <span />
         </div>
       </Transition>
@@ -67,6 +82,8 @@ onMounted(async () => {
         <TableView v-if="selectedTable" :key="selectedTable.name" :table="selectedTable" />
         <RelationsView v-else-if="state.page === 'relations'" />
         <QueryView v-else-if="state.page === 'query'" />
+        <ReferenceView v-else-if="state.page === 'reference'" />
+        <FillView v-else-if="state.page === 'fill'" />
         <MatrixView v-else-if="state.page === 'matrix'" />
         <StartView v-else />
       </section>

@@ -1,0 +1,3 @@
+[build]
+# Cap parallel rustc/cc jobs: the bundled DuckDB C++ build exhausts the machine otherwise.
+jobs = 4

@@ -91,11 +91,12 @@ Measured on 2026-12-07 with a throwaway prototype:
   `Kino Name`, `Strasse`, `Stadt`, `Kino FFA ID`, `Saal Name`, `Saal FFA ID`,
   `Saal EDI`. It has 13 cinemas that `kino_ffanr` lacks; `kino_ffanr` has 175
   that this sheet lacks. Where both have a cinema, the numbers agree.
-- **Overlap:** 1,264 distinct numbers in TOBIS, 1,153 in SHARC, 873 in both,
-  1,544 in total.
+- **Overlap:** 1,264 distinct numbers in TOBIS, 1,153 in SHARC, 872 in both,
+  1,545 in total.
 - **Number shapes:** almost all have 4 digits. 7-digit numbers (`1000495`) are
-  real, mostly open-air venues. Others (`4`, `419`, `15130`, `381501`) are
-  typing errors or hall numbers in the cinema field.
+  real, mostly open-air venues. A 6-digit number (`381501`) is a hall
+  number in the cinema field: the 4-digit cinema number plus a 2-digit hall.
+  Others (`4`, `419`, `15130`) are typing errors.
 - **Same number, different address:** of 860 numbers that both sources hold
   exactly once, 158 have clearly different addresses. Many SHARC rows seem to
   hold an operator's or postal address, so address disagreement is common and

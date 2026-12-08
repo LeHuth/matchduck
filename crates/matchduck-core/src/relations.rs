@@ -187,7 +187,7 @@ pub fn suggestions(catalog: &Catalog, store: &RelationStore) -> Vec<Relation> {
     found
 }
 
-fn same_source(table: &str, other: &str) -> bool {
+pub(crate) fn same_source(table: &str, other: &str) -> bool {
     let source = |name: &str| name.split('_').next().unwrap_or_default().to_lowercase();
     source(table) == source(other)
 }
@@ -198,7 +198,7 @@ fn id_stem(column: &str) -> Option<&str> {
     (suffix.eq_ignore_ascii_case("id") && !stem.is_empty()).then_some(stem)
 }
 
-fn table_name_matches(table: &str, stem: &str) -> bool {
+pub(crate) fn table_name_matches(table: &str, stem: &str) -> bool {
     table.eq_ignore_ascii_case(stem) || table.split('_').any(|part| part.eq_ignore_ascii_case(stem))
 }
 

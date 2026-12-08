@@ -1,12 +1,15 @@
 //! A Model Context Protocol server over the `Session`: Claude Code runs SQL in the
-//! app's DuckDB through it. JSON-RPC 2.0 messages in, responses out; the HTTP
-//! transport lives in the mcp-http crate.
+//! app's DuckDB through it, and works through the fill review with the `fill_…` tools;
+//! `fill_details` gives the context of one theater for a hard case.
+//! JSON-RPC 2.0 messages in, responses out; the HTTP transport lives in the mcp-http crate.
 
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::api::{ROW_LIMIT, Session};
 use crate::error::{Error, Result};
+use crate::fill::{AssessmentVerdict, DecisionChange, FillRow, FillStatus};
 
 const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -18,7 +21,47 @@ tables are foreign keys; list them with SELECT * FROM duckdb_constraints(). matc
 all primary, unique, and foreign keys itself, so don't change them. The view matching_matrix \
 pairs SHARC Kino IDs (sharc_kino_id) with each customer's theater ID, one column per customer; \
 its pairs are in matchduck_matches, ambiguous candidates in matchduck_unresolved. Changes you make with the \
-query tool are saved in the user's database.";
+query tool are saved in the user's database.
+
+The fill review. matchduck fills in missing FFA numbers (the German film board's cinema numbers) in a \
+customer's theater table by comparing each theater with a reference of known cinemas by name and address. \
+Each theater has a status: hasNumber (it has a number and nothing speaks against it), differs (it has a \
+number, but the reference disagrees; reason says how), auto (no number and exactly one confident match, filled \
+automatically), review (no number; there are candidates but none is certain; reason says why), none (no \
+candidate), closed (the customer's data marks it as closed; it is left alone). Each candidate has a verdict: same (name and address agree), sameAddress (same address, another \
+name), sameName (same name, another address); and a numberStatus: confirmed (several sources agree), single \
+(one source), disputed (the sources disagree). numberInUse and numberHolders say which other theaters of the \
+customer already have the number. The view matchduck_fill_conflicts lists every differs theater of every \
+customer with its own number, the reference cinema that has another number for it (if any), the reason, and the \
+assessment; read all conflicts of a customer from it with the query tool.
+
+Work through a customer with the fill tools: fill_customers for the names and counts, then fill_rows in \
+batches, fill_decide for review rows and fill_assess for differs rows. For a review row, accept a candidate \
+only when you are confident it is the same cinema as the theater, for example a renamed cinema, an operator's \
+or association's name for the same venue, or an office or postal address of the same cinema. Choose noNumber \
+when the candidate is clearly another venue, for example another cinema in the same building, an open-air \
+event of a regular cinema or the other way round, or a festival. When you can't tell, leave the row untouched: \
+a person decides it. Look at the context before you decide a hard case: call fill_details for a review row \
+before you decide it when a candidate's number is disputed or held by another theater, when the names differ, \
+or when two candidates compete, and for a differs row before you assess it. Read the source rows \
+(operator-change dates, notes, closed flags, play periods), who else has the number and the differences that \
+involve it, and the customer's other theaters at the same place, and say in the note which fact decided it. The \
+details never widen what you may decide. A 7-digit number belongs to an open-air or drive-in venue; give it \
+only to an open-air or \
+drive-in theater, and don't give a 4-digit number of a regular cinema to an open-air or drive-in theater. For a \
+differs row no number ever changes, by anyone: record whether the theater's own number looks right \
+(theaterRight), the reference's number looks right and someone should check the customer's database \
+(referenceRight), or unclear. Your decisions count at once: an accepted number goes into the export script, \
+marked as yours, and a person goes through everything you decided afterwards. So give every decision and \
+assessment a note of one sentence that says what convinced you. You can't change a person's decision, accept a \
+number that isn't a candidate, that another theater has or gets, or that the reference disputes; those stay for \
+a person. Never use the query tool to write into the matchduck_fill tables; only the fill tools change the \
+review. When you are done, summarize what you decided and what you left open.";
+
+const DEFAULT_PAGE: usize = 20;
+const MAX_PAGE: usize = 50;
+/// Longer texts are cut in the answer of `fill_details`, so one long note can't flood the model.
+const MAX_TEXT: usize = 500;
 
 /// The answer to one JSON-RPC message; None for notifications, which get no answer.
 pub fn handle_message(session: &Session, message: &Value) -> Option<Value> {
@@ -69,6 +112,98 @@ fn tool_definitions() -> Value {
                 "properties": { "sql": { "type": "string" } },
                 "required": ["sql"]
             }
+        },
+        {
+            "name": "fill_customers",
+            "description": "Lists the customers of the fill with the counts of their last run: theaters per status \
+                (hasNumber, differs, auto, review, none, closed), decisions (accepted, rejected, assistantDecisions not yet \
+                confirmed by a person), assessments (assessed, assistantAssessments), and toFill, the numbers the \
+                export writes. Call it first to learn the customer names.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "fill_rows",
+            "description": format!(
+                "Reads one batch of a customer's review or differs rows, ordered by theater ID. Each row has the \
+                 theater (theaterId, name, street, postalCode, city, currentFfa), the app's reason, numberInUse and \
+                 numberHolders, the candidates from the reference (ffaNr, verdict, score, numberStatus, source, id, \
+                 name, street, postalCode, city), and its decision or assessment if any. total is the number of \
+                 matching rows; page with offset. undecidedOnly (default true) leaves out rows that already have a \
+                 decision (review) or an assessment (differs). limit defaults to {DEFAULT_PAGE}, at most {MAX_PAGE}."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "customer": { "type": "string" },
+                    "status": { "type": "string", "enum": ["review", "differs"] },
+                    "undecidedOnly": { "type": "boolean" },
+                    "offset": { "type": "integer", "minimum": 0 },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": MAX_PAGE }
+                },
+                "required": ["customer", "status"]
+            }
+        },
+        {
+            "name": "fill_details",
+            "description": format!(
+                "Reads the context of one theater of a customer's last run, any status: theater, every column of the \
+                 theater's row in the customer's tables (for a VS dump also its address and town rows); row, the fill \
+                 row as fill_rows gives it; candidates, per candidate the original rows of its reference source \
+                 (sourceRows, up to 10 with their total, or a problem text when the source table is gone); numbers, \
+                 per candidate number its status, every reference row that has it (holders), and the differences \
+                 that involve it (issues); nearMisses, reference cinemas in the same town whose name or street comes \
+                 close but didn't match; otherTheaters, the customer's theaters that have a candidate's number or are \
+                 at the same address. Call it before you decide a review row when a candidate's number is disputed \
+                 or held by another theater, when the names differ, or when candidates compete, and before you assess \
+                 a difference; say in your note which fact decided it. Texts longer than {MAX_TEXT} characters are cut, ending in …."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "customer": { "type": "string" },
+                    "theaterId": { "type": "string" }
+                },
+                "required": ["customer", "theaterId"]
+            }
+        },
+        {
+            "name": "fill_decide",
+            "description": "Decides one review row. accept gives the theater ffaNr, which must be one of its \
+                candidates; it goes into the export script at once, marked as the assistant's until a person confirms \
+                it. noNumber leaves the theater without a number, for a candidate that is clearly another venue. clear \
+                removes your own unconfirmed decision. note is required for accept and noNumber: one sentence, at most \
+                500 characters, on what convinced you. Refused, with a message, for rows that aren't in the review, \
+                rows a person decided, numbers another theater has or gets, and numbers the reference disputes: leave \
+                those to a person.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "customer": { "type": "string" },
+                    "theaterId": { "type": "string" },
+                    "decision": { "type": "string", "enum": ["accept", "noNumber", "clear"] },
+                    "ffaNr": { "type": "integer" },
+                    "note": { "type": "string", "maxLength": 500 }
+                },
+                "required": ["customer", "theaterId", "decision", "note"]
+            }
+        },
+        {
+            "name": "fill_assess",
+            "description": "Records an assessment of one differs row; no number changes. theaterRight: the \
+                theater's own number looks right. referenceRight: the reference's number looks right, and someone \
+                should check the customer's database. unclear: you can't tell. clear removes your own unconfirmed \
+                assessment. note is required except for clear: one sentence, at most 500 characters, on what \
+                convinced you. A person's assessment can't be changed.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "customer": { "type": "string" },
+                    "theaterId": { "type": "string" },
+                    "verdict": { "type": "string", "enum": ["theaterRight", "referenceRight", "unclear", "clear"] },
+                    "note": { "type": "string", "maxLength": 500 }
+                },
+                "required": ["customer", "theaterId", "verdict", "note"]
+            }
         }
     ])
 }
@@ -76,6 +211,59 @@ fn tool_definitions() -> Value {
 #[derive(Deserialize)]
 struct QueryInput {
     sql: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FillRowsInput {
+    customer: String,
+    status: FillStatus,
+    undecided_only: Option<bool>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FillDetailsInput {
+    customer: String,
+    theater_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum DecideKind {
+    Accept,
+    NoNumber,
+    Clear,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FillDecideInput {
+    customer: String,
+    theater_id: String,
+    decision: DecideKind,
+    ffa_nr: Option<u32>,
+    note: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum AssessKind {
+    TheaterRight,
+    ReferenceRight,
+    Unclear,
+    Clear,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FillAssessInput {
+    customer: String,
+    theater_id: String,
+    verdict: AssessKind,
+    note: Option<String>,
 }
 
 /// Tool failures are results with `isError`, so the model sees the message and can react.
@@ -92,15 +280,408 @@ fn call_tool(session: &Session, params: &Value) -> Value {
 }
 
 fn run_tool(session: &Session, name: &str, arguments: Value) -> Result<String> {
-    match name {
+    let value = match name {
         "query" => {
-            let input: QueryInput =
-                serde_json::from_value(arguments).map_err(|source| Error::InvalidArguments {
-                    command: format!("tool {name}"),
-                    source,
-                })?;
-            serde_json::to_string(&session.query(&input.sql)?).map_err(Error::Serialize)
+            let input: QueryInput = input(name, arguments)?;
+            return serde_json::to_string(&session.query(&input.sql)?).map_err(Error::Serialize);
         }
-        unknown => Err(Error::UnknownCommand(format!("tool {unknown}"))),
+        "fill_customers" => {
+            let customers: Vec<Value> = session
+                .fill_overview()?
+                .into_iter()
+                .map(|customer| {
+                    json!({
+                        "customer": customer.customer,
+                        "ranAt": customer.ran_at,
+                        "problem": customer.problem,
+                        "counts": customer.counts,
+                        "check": customer.check
+                    })
+                })
+                .collect();
+            json!(customers)
+        }
+        "fill_rows" => {
+            let input: FillRowsInput = input(name, arguments)?;
+            if !matches!(input.status, FillStatus::Review | FillStatus::Differs) {
+                return Err(Error::Match(format!(
+                    "fill_rows reads only the statuses review and differs, not {}.",
+                    input.status.as_str()
+                )));
+            }
+            let offset = input.offset.unwrap_or(0);
+            let page = session.assistant_fill_rows(
+                &input.customer,
+                input.status,
+                input.undecided_only.unwrap_or(true),
+                offset,
+                input.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE),
+            )?;
+            let rows: Vec<Value> = page.rows.iter().map(row_json).collect();
+            json!({ "status": input.status.as_str(), "total": page.total, "offset": offset, "rows": rows })
+        }
+        "fill_details" => {
+            let input: FillDetailsInput = input(name, arguments)?;
+            let details = session.fill_details(&input.customer, &input.theater_id)?;
+            shortened(serde_json::to_value(&details).map_err(Error::Serialize)?)
+        }
+        "fill_decide" => {
+            let input: FillDecideInput = input(name, arguments)?;
+            let decision = match (input.decision, input.ffa_nr) {
+                (DecideKind::Accept, Some(ffa_nr)) => DecisionChange::Accept { ffa_nr },
+                (DecideKind::Accept, None) => {
+                    return Err(Error::Match(
+                        "Give ffaNr, the candidate's number, to accept it.".to_owned(),
+                    ));
+                }
+                (DecideKind::NoNumber, _) => DecisionChange::Reject,
+                (DecideKind::Clear, _) => DecisionChange::Clear,
+            };
+            let note = input.note.unwrap_or_default();
+            let decided = session.assistant_decide_fill(&input.customer, &input.theater_id, decision, &note)?;
+            json!({
+                "theaterId": decided.row.theater_id,
+                "decision": decided.row.decision,
+                "counts": decided.customer.counts
+            })
+        }
+        "fill_assess" => {
+            let input: FillAssessInput = input(name, arguments)?;
+            let verdict = match input.verdict {
+                AssessKind::TheaterRight => Some(AssessmentVerdict::TheaterRight),
+                AssessKind::ReferenceRight => Some(AssessmentVerdict::ReferenceRight),
+                AssessKind::Unclear => Some(AssessmentVerdict::Unclear),
+                AssessKind::Clear => None,
+            };
+            let note = input.note.unwrap_or_default();
+            let assessed = session.assistant_assess_fill(&input.customer, &input.theater_id, verdict, &note)?;
+            json!({
+                "theaterId": assessed.row.theater_id,
+                "assessment": assessed.row.assessment,
+                "counts": assessed.customer.counts
+            })
+        }
+        unknown => return Err(Error::UnknownCommand(format!("tool {unknown}"))),
+    };
+    serde_json::to_string(&value).map_err(Error::Serialize)
+}
+
+fn input<T: DeserializeOwned>(name: &str, arguments: Value) -> Result<T> {
+    serde_json::from_value(arguments).map_err(|source| Error::InvalidArguments {
+        command: format!("tool {name}"),
+        source,
+    })
+}
+
+/// The value with every text longer than [`MAX_TEXT`] characters cut, ending in an ellipsis.
+fn shortened(value: Value) -> Value {
+    match value {
+        Value::String(text) if text.chars().count() > MAX_TEXT => {
+            Value::String(format!("{}…", text.chars().take(MAX_TEXT).collect::<String>()))
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(shortened).collect()),
+        Value::Object(fields) => Value::Object(fields.into_iter().map(|(key, field)| (key, shortened(field))).collect()),
+        other => other,
+    }
+}
+
+/// A row as `fill_rows` gives it: what the model needs to judge it, and no more.
+fn row_json(row: &FillRow) -> Value {
+    let candidates: Vec<Value> = row
+        .candidates
+        .iter()
+        .map(|candidate| {
+            json!({
+                "ffaNr": candidate.ffa_nr,
+                "verdict": candidate.verdict,
+                "score": (candidate.score * 100.0).round() / 100.0,
+                "numberStatus": candidate.number_status,
+                "source": candidate.source,
+                "id": candidate.id,
+                "name": candidate.name,
+                "street": candidate.street,
+                "postalCode": candidate.postal_code,
+                "city": candidate.city
+            })
+        })
+        .collect();
+    json!({
+        "theaterId": row.theater_id,
+        "name": row.name,
+        "street": row.street,
+        "postalCode": row.postal_code,
+        "city": row.city,
+        "currentFfa": row.current_ffa,
+        "reason": row.reason,
+        "numberInUse": row.number_in_use,
+        "numberHolders": row.number_holders,
+        "candidates": candidates,
+        "decision": row.decision,
+        "assessment": row.assessment
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("matchduck-mcp-{name}-{}", std::process::id()));
+        fs::remove_dir_all(&dir).ok();
+        dir
+    }
+
+    /// A customer with one review row (1) and one difference (2), made up.
+    fn session_with_a_run(dir: &PathBuf) -> Session {
+        let session = Session::open(dir.clone()).unwrap();
+        session
+            .query(
+                "CREATE TABLE ref_kino AS SELECT * FROM (VALUES (1, 'Orbit', 'Lindenallee 4', 'Musterstadt', '4101'), \
+                     (2, 'Sternlicht', 'Gartenweg 7', 'Neudorf', '4201')) \
+                 t(\"Kino ID\", \"Kino Name\", \"Straße\", Stadt, \"FFA ID\")",
+            )
+            .unwrap();
+        session
+            .query(
+                "CREATE TABLE kunde AS SELECT * FROM (VALUES ('1', 'Kinowerk', 'Lindenallee 4', 'Musterstadt', '0'), \
+                     ('2', 'Sternlicht', 'Gartenweg 7', 'Neudorf', '4209')) t(TheaterID, Theater, Strasse, Ort, FFANr)",
+            )
+            .unwrap();
+        let reference = session.handle("suggestTheaterSource", json!({ "table": "ref_kino" })).unwrap();
+        session
+            .handle("setReferenceSource", json!({ "source": { "name": "REF", "tables": [reference] } }))
+            .unwrap();
+        let source = session.handle("suggestTheaterSource", json!({ "table": "kunde" })).unwrap();
+        session.handle("runFill", json!({ "customer": "Kunde", "source": source })).unwrap();
+        session
+    }
+
+    /// Calls a tool; the text comes back as JSON when it is JSON, else as a string.
+    fn call(session: &Session, name: &str, arguments: Value) -> (bool, Value) {
+        let response = handle_message(
+            session,
+            &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                     "params": { "name": name, "arguments": arguments } }),
+        )
+        .unwrap();
+        let result = &response["result"];
+        let text = result["content"][0]["text"].as_str().unwrap();
+        let value = serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_owned()));
+        (result["isError"].as_bool().unwrap(), value)
+    }
+
+    #[test]
+    fn the_fill_tools_are_listed_and_explained() {
+        let dir = scratch_dir("list");
+        let session = Session::open(dir.clone()).unwrap();
+
+        let listed = handle_message(&session, &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })).unwrap();
+        let initialized = handle_message(
+            &session,
+            &json!({ "jsonrpc": "2.0", "id": 2, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }),
+        )
+        .unwrap();
+
+        let names: Vec<&str> = listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["query", "fill_customers", "fill_rows", "fill_details", "fill_decide", "fill_assess"]);
+        let instructions = initialized["result"]["instructions"].as_str().unwrap();
+        for phrase in [
+            "sameAddress",
+            "noNumber",
+            "referenceRight",
+            "7-digit",
+            "Never use the query tool to write",
+            "call fill_details",
+            "matchduck_fill_conflicts",
+        ] {
+            assert!(instructions.contains(phrase), "{phrase}");
+        }
+        assert_eq!(call(&session, "fill_customers", json!({})), (false, json!([])));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_assistant_reads_decides_and_assesses_through_the_tools() {
+        let dir = scratch_dir("fill");
+        let session = session_with_a_run(&dir);
+
+        let (failed, customers) = call(&session, "fill_customers", json!({}));
+        assert!(!failed);
+        assert_eq!(customers[0]["customer"], json!("Kunde"));
+        assert_eq!([&customers[0]["counts"]["review"], &customers[0]["counts"]["differs"]], [&json!(1), &json!(1)]);
+        assert!(customers[0].get("source").is_none());
+
+        let (failed, page) = call(&session, "fill_rows", json!({ "customer": "kunde", "status": "review" }));
+        assert!(!failed, "{page}");
+        assert_eq!(page["total"], json!(1));
+        let row = &page["rows"][0];
+        assert_eq!(row["theaterId"], json!("1"));
+        assert_eq!(row["candidates"][0]["ffaNr"], json!(4101));
+        assert_eq!(row["candidates"][0]["verdict"], json!("sameAddress"));
+        assert_eq!(row["decision"], json!(null));
+
+        let refused = [
+            ("fill_rows", json!({ "customer": "kunde", "status": "auto" })),
+            ("fill_rows", json!({ "customer": "Nobody", "status": "review" })),
+            ("fill_decide", json!({ "customer": "kunde", "theaterId": "1", "decision": "accept", "note": "Same hall." })),
+            ("fill_decide", json!({ "customer": "kunde", "theaterId": "1", "decision": "accept", "ffaNr": 4101, "note": " " })),
+            ("fill_decide", json!({ "customer": "kunde", "theaterId": "1", "decision": "accept", "ffaNr": 4201, "note": "Same hall." })),
+            ("fill_decide", json!({ "customer": "kunde", "theaterId": "2", "decision": "noNumber", "note": "Other venue." })),
+            ("fill_assess", json!({ "customer": "kunde", "theaterId": "1", "verdict": "unclear", "note": "Can't tell." })),
+        ]
+        .map(|(name, arguments)| call(&session, name, arguments));
+        assert_eq!(
+            refused.map(|(failed, text)| (failed, text.as_str().unwrap_or_default().to_owned())),
+            [
+                (true, "fill_rows reads only the statuses review and differs, not auto.".to_owned()),
+                (true, "There is no fill for Nobody. Run the fill for it first.".to_owned()),
+                (true, "Give ffaNr, the candidate's number, to accept it.".to_owned()),
+                (
+                    true,
+                    "Give a note for theater 1: one sentence on what convinced you. A person reads it when checking \
+                     the assistant's decisions."
+                        .to_owned()
+                ),
+                (
+                    true,
+                    "4201 isn't a candidate of theater 1; the assistant may accept only a candidate's number (4101). \
+                     Choose noNumber if no candidate is this cinema, or leave the theater for a person."
+                        .to_owned()
+                ),
+                (
+                    true,
+                    "Theater 2 has the status differs in the last run; the assistant decides only theaters with the \
+                     status review. Use fill_assess for a theater that differs."
+                        .to_owned()
+                ),
+                (
+                    true,
+                    "Theater 1 has the status review in the last run; only a theater with the status differs gets an \
+                     assessment. Use fill_decide for a theater in the review."
+                        .to_owned()
+                ),
+            ]
+        );
+
+        let (failed, decided) = call(
+            &session,
+            "fill_decide",
+            json!({ "customer": "kunde", "theaterId": "1", "decision": "accept", "ffaNr": 4101,
+                    "note": "Same address; the reference lists the operator's name." }),
+        );
+        assert!(!failed, "{decided}");
+        assert_eq!(
+            decided["decision"],
+            json!({ "kind": "accept", "ffaNr": 4101, "by": "assistant",
+                    "note": "Same address; the reference lists the operator's name.", "confirmed": false })
+        );
+        assert_eq!(decided["counts"]["toFillAssistant"], json!(1));
+        let (_, open) = call(&session, "fill_rows", json!({ "customer": "kunde", "status": "review" }));
+        assert_eq!((&open["total"], &open["rows"]), (&json!(0), &json!([])));
+        let (_, all) = call(&session, "fill_rows", json!({ "customer": "kunde", "status": "review", "undecidedOnly": false }));
+        assert_eq!(all["rows"][0]["decision"]["by"], json!("assistant"));
+        let (_, result) = call(&session, "query", json!({ "sql": "SELECT origin FROM matchduck_fill_result" }));
+        assert_eq!(result["rows"], json!([["assistant"]]));
+
+        let (failed, assessed) = call(
+            &session,
+            "fill_assess",
+            json!({ "customer": "kunde", "theaterId": "2", "verdict": "referenceRight",
+                    "note": "Two digits are swapped in the theater's number." }),
+        );
+        assert!(!failed, "{assessed}");
+        assert_eq!(
+            assessed["assessment"],
+            json!({ "verdict": "referenceRight", "note": "Two digits are swapped in the theater's number.",
+                    "by": "assistant", "confirmed": false })
+        );
+        assert_eq!(
+            [&assessed["counts"]["assessed"], &assessed["counts"]["assistantAssessments"]],
+            [&json!(1), &json!(1)]
+        );
+
+        session.handle("confirmFillDecisions", json!({ "customer": "kunde", "theaterIds": ["1"] })).unwrap();
+        let (_, result) = call(&session, "query", json!({ "sql": "SELECT origin FROM matchduck_fill_result" }));
+        assert_eq!(result["rows"], json!([["manual"]]));
+        let (failed, text) = call(
+            &session,
+            "fill_decide",
+            json!({ "customer": "kunde", "theaterId": "1", "decision": "clear", "note": "" }),
+        );
+        assert!(failed);
+        assert_eq!(
+            text,
+            json!("A person decided theater 1 already; the assistant can't change or clear that decision. Leave the \
+                   theater as it is.")
+        );
+        let (failed, _) = call(
+            &session,
+            "fill_assess",
+            json!({ "customer": "kunde", "theaterId": "2", "verdict": "clear", "note": "" }),
+        );
+        assert!(!failed);
+        fs::remove_dir_all(dir).ok();
+    }
+    #[test]
+    fn fill_details_gives_the_source_rows_and_cuts_long_texts_only_for_the_model() {
+        let dir = scratch_dir("details");
+        let session = session_with_a_run(&dir);
+        session.query("ALTER TABLE kunde ADD COLUMN Notiz VARCHAR").unwrap();
+        session.query("UPDATE kunde SET Notiz = repeat('x', 600) WHERE TheaterID = '1'").unwrap();
+
+        let (failed, details) = call(&session, "fill_details", json!({ "customer": "kunde", "theaterId": "1" }));
+
+        assert!(!failed, "{details}");
+        assert_eq!((&details["customer"], &details["theaterId"]), (&json!("Kunde"), &json!("1")));
+        assert_eq!(details["row"]["status"], json!("review"));
+        let field = |fields: &Value, column: &str| -> Value {
+            fields
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|field| field["column"] == json!(column))
+                .map(|field| field["value"].clone())
+                .unwrap_or(Value::Null)
+        };
+        let theater = &details["theater"]["rows"][0][0]["fields"];
+        let note = field(theater, "Notiz");
+        let note = note.as_str().unwrap();
+        assert_eq!(note.chars().count(), 501);
+        assert!(note.ends_with("x…"), "{note}");
+        assert_eq!(field(theater, "Theater"), json!("Kinowerk"));
+        let candidate = &details["candidates"][0];
+        assert_eq!((&candidate["ffaNr"], &candidate["source"]), (&json!(4101), &json!("REF")));
+        assert_eq!(field(&candidate["sourceRows"]["rows"][0][0]["fields"], "Kino Name"), json!("Orbit"));
+        assert_eq!(details["numbers"][0]["holders"][0]["name"], json!("Orbit"));
+        assert_eq!(details["numbers"][0]["status"], json!("single"));
+
+        let uncut = session.handle("fillDetails", json!({ "customer": "kunde", "theaterId": "1" })).unwrap();
+        let note = field(&uncut["theater"]["rows"][0][0]["fields"], "Notiz");
+        assert_eq!(note.as_str().unwrap().chars().count(), 600);
+
+        let refused = [
+            json!({ "customer": "Nobody", "theaterId": "1" }),
+            json!({ "customer": "kunde", "theaterId": "9" }),
+            json!({ "customer": "kunde" }),
+        ]
+        .map(|arguments| call(&session, "fill_details", arguments));
+        assert_eq!(
+            refused[..2].iter().map(|(failed, text)| (*failed, text.as_str().unwrap_or_default().to_owned())).collect::<Vec<_>>(),
+            [
+                (true, "There is no fill for Nobody. Run the fill for it first.".to_owned()),
+                (true, "Theater 9 isn't in the last fill run for Kunde. Run the fill again.".to_owned()),
+            ]
+        );
+        assert!(refused[2].0);
+        let (_, decisions) = call(&session, "query", json!({ "sql": "SELECT count(*) FROM matchduck_fill_decisions" }));
+        assert_eq!(decisions["rows"], json!([[0]]));
+        fs::remove_dir_all(dir).ok();
     }
 }

@@ -19,6 +19,15 @@ export async function pickDataFiles(): Promise<string[]> {
   return picked ?? [];
 }
 
+/** Native folder picker in Tauri; in a browser, a path typed in, as the dev server sees it. */
+export async function pickDirectory(): Promise<string | null> {
+  if (!isTauri) {
+    const typed = window.prompt("Folder to write the files to, as seen by the dev server:");
+    return typed?.trim() || null;
+  }
+  return await open({ directory: true, multiple: false });
+}
+
 /** Calls `onDrop` with every file dropped onto the window (Tauri only). */
 export async function listenForDroppedFiles(onDrop: (paths: string[]) => void, onHover: (hovering: boolean) => void) {
   if (!isTauri) return;

@@ -1,19 +1,30 @@
 import { computed, reactive } from "vue";
 import { api } from "./api";
 import type {
+  AssessmentVerdict,
   CustomerSource,
+  ExportResult,
+  ExportTarget,
+  FillCustomer,
+  FillDecision,
+  FillDetails,
+  FillRow,
+  FillStatus,
   ImportOutcome,
   ImportPlan,
   MatchSpec,
   MatrixOverview,
   QueryResult,
+  ReferenceOverview,
+  ReferenceSource,
   Relation,
   RelationsOverview,
   Status,
   TableInfo,
+  TheaterSource,
 } from "./types";
 
-export type Page = "query" | "matrix" | "start" | "table" | "relations";
+export type Page = "query" | "reference" | "fill" | "matrix" | "start" | "table" | "relations";
 
 export const state = reactive({
   page: "query" as Page,
@@ -41,6 +52,28 @@ export const state = reactive({
   },
   matrix: { customers: [], unresolved: [] } as MatrixOverview,
   addingToMatrix: false,
+  reference: { sources: [], numbers: { total: 0, confirmed: 0, single: 0, disputed: 0 }, issues: [] } as ReferenceOverview,
+  /** A reference command runs; it rebuilds the reference tables. */
+  changingReference: false,
+  /** Tables imported in this session since the reference source that reads them was last loaded. */
+  reimportedTables: [] as string[],
+  /** The Fill page: the customers with their last run, and the rows of the selected one. */
+  fill: {
+    customers: [] as FillCustomer[],
+    selected: null as string | null,
+    tab: "review" as FillStatus,
+    /** The rows of each tab opened for the selected customer; decisions update them in place. */
+    rows: {} as Partial<Record<FillStatus, FillRow[]>>,
+    running: false,
+    /** The data is loaded again, for example after the assistant changed decisions over MCP. */
+    reloading: false,
+    /** The table in the customer's database that the script updates. */
+    target: { table: "dbo.Theater", idColumn: "TheaterID", ffaColumn: "FFANr" } as ExportTarget,
+    preview: null as string | null,
+    exported: null as ExportResult | null,
+    /** The theater whose details dialog is open, and what loading them gave. */
+    details: null as { theaterId: string; data: FillDetails | null; error: string | null } | null,
+  },
 });
 
 export const selectedTable = computed(() =>
@@ -117,6 +150,7 @@ export async function confirmImport() {
     // The typed prefix, even if the preview for it hasn't arrived yet.
     const result = await api.importFiles(pending.paths, pending.prefix);
     state.lastImport = result.outcomes;
+    markReimported(result.outcomes);
     if (result.keysError) state.notice = `Imported, but the foreign keys couldn't be put back: ${result.keysError}`;
     await Promise.all([refreshTables(), refreshRelations()]);
     const imported = result.outcomes.filter((outcome) => outcome.status === "imported");
@@ -234,5 +268,272 @@ export async function removeFromMatrix(customer: string) {
     await refreshTables();
   } catch (error) {
     state.notice = errorMessage(error);
+  }
+}
+
+export async function refreshReference() {
+  state.reference = await api.referenceOverview();
+}
+
+/** The tables a source definition reads. */
+export function theaterSourceTables(source: TheaterSource): string[] {
+  return source.kind === "flat" ? [source.table] : [source.theater, source.address, source.city];
+}
+
+function markReimported(outcomes: ImportOutcome[]) {
+  for (const outcome of outcomes) {
+    if (outcome.status === "imported" && !state.reimportedTables.includes(outcome.table.toLowerCase())) {
+      state.reimportedTables.push(outcome.table.toLowerCase());
+    }
+  }
+}
+
+/** Forgets the imports that the sources now loaded have read. */
+function markLoaded(sources: ReferenceSource[]) {
+  const read = new Set(sources.flatMap((source) => source.tables.flatMap(theaterSourceTables)).map((table) => table.toLowerCase()));
+  state.reimportedTables = state.reimportedTables.filter((table) => !read.has(table));
+}
+
+/** Runs a reference change; returns DuckDB's or the backend's message when it failed. */
+async function changeReference(change: () => Promise<ReferenceOverview>): Promise<string | null> {
+  if (state.changingReference) return "Another change to the reference is still running.";
+  state.changingReference = true;
+  try {
+    state.reference = await change();
+    await refreshTables();
+    return null;
+  } catch (error) {
+    return errorMessage(error);
+  } finally {
+    state.changingReference = false;
+  }
+}
+
+/** Adds or replaces a source and loads its rows; the dialog shows the error itself. */
+export async function setReferenceSource(source: ReferenceSource): Promise<string | null> {
+  const error = await changeReference(() => api.setReferenceSource(source));
+  if (!error) markLoaded([source]);
+  return error;
+}
+
+/** Loads a source again from its tables, after a newer export was imported. */
+export async function reloadReferenceSource(source: ReferenceSource) {
+  const error = await changeReference(() => api.setReferenceSource({ name: source.name, tables: source.tables }));
+  if (error) state.notice = error;
+  else markLoaded([source]);
+}
+
+export async function removeReferenceSource(name: string) {
+  const error = await changeReference(() => api.removeReferenceSource(name));
+  if (error) state.notice = error;
+}
+
+/** Reloads every source whose tables exist. */
+export async function rebuildReference() {
+  const error = await changeReference(() => api.rebuildReference());
+  if (error) state.notice = error;
+  else markLoaded(state.reference.sources.filter((source) => !source.missingTables.length));
+}
+
+export const selectedFillCustomer = computed(
+  () => state.fill.customers.find((customer) => customer.customer === state.fill.selected) ?? null,
+);
+
+export async function refreshFill() {
+  const fill = state.fill;
+  fill.customers = await api.fillOverview();
+  if (!fill.customers.some((customer) => customer.customer === fill.selected)) {
+    selectFillCustomer(fill.customers[0]?.customer ?? null);
+  } else {
+    await loadFillRows(true);
+  }
+}
+
+/** Loads the customers and the open rows again, to show what the assistant changed meanwhile. */
+export async function reloadFill() {
+  const fill = state.fill;
+  if (fill.running || fill.reloading) return;
+  fill.reloading = true;
+  const before = JSON.stringify(selectedFillCustomer.value?.counts ?? null);
+  try {
+    await refreshFill();
+    if (JSON.stringify(selectedFillCustomer.value?.counts ?? null) !== before) fill.preview = null;
+  } catch (error) {
+    state.notice = errorMessage(error);
+  } finally {
+    fill.reloading = false;
+  }
+}
+
+/** Shows another customer; its open tab and the review, which the export counts, load at once. */
+export function selectFillCustomer(name: string | null) {
+  const fill = state.fill;
+  fill.selected = name;
+  fill.rows = {};
+  fill.preview = null;
+  fill.exported = null;
+  fill.details = null;
+  if (name) void loadFillRows();
+}
+
+export function openFillTab(status: FillStatus) {
+  state.fill.tab = status;
+  void loadFillRows();
+}
+
+/** Loads the open tab again, and the review when it isn't loaded yet or `withReview` is set; a late answer for another customer is dropped. */
+export async function loadFillRows(withReview = false) {
+  const fill = state.fill;
+  const customer = fill.selected;
+  if (!customer) return;
+  const statuses: FillStatus[] =
+    fill.tab === "review" || (fill.rows.review && !withReview) ? [fill.tab] : [fill.tab, "review"];
+  try {
+    const loaded = await Promise.all(statuses.map((status) => api.fillRows(customer, status)));
+    if (fill.selected !== customer) return;
+    statuses.forEach((status, index) => (fill.rows[status] = loaded[index]));
+  } catch (error) {
+    state.notice = errorMessage(error);
+  }
+}
+
+function putFillCustomer(customer: FillCustomer) {
+  const fill = state.fill;
+  const index = fill.customers.findIndex((known) => known.customer.toLowerCase() === customer.customer.toLowerCase());
+  if (index < 0) fill.customers.push(customer);
+  else fill.customers[index] = customer;
+}
+
+/** Saves the customer with its theater source and runs the fill; returns the error, or null. */
+export async function runFill(customer: string, source: TheaterSource): Promise<string | null> {
+  const fill = state.fill;
+  if (fill.running) return "The fill is still running.";
+  fill.running = true;
+  try {
+    const result = await api.runFill(customer, source);
+    putFillCustomer(result);
+    selectFillCustomer(result.customer);
+    await refreshTables();
+    return null;
+  } catch (error) {
+    return errorMessage(error);
+  } finally {
+    fill.running = false;
+  }
+}
+
+/** Puts a changed row and its customer in place in every loaded tab. */
+function putFillRow(result: { row: FillRow; customer: FillCustomer }) {
+  const fill = state.fill;
+  putFillCustomer(result.customer);
+  for (const rows of Object.values(fill.rows)) {
+    if (!rows) continue;
+    const index = rows.findIndex((row) => row.theaterId === result.row.theaterId);
+    if (index >= 0) rows[index] = result.row;
+  }
+  fill.preview = null;
+}
+
+/** Stores a person's decision for a theater of the selected customer; returns the error, or null. */
+export async function decideFill(theaterId: string, decision: FillDecision | { kind: "clear" }): Promise<string | null> {
+  const customer = state.fill.selected;
+  if (!customer) return null;
+  try {
+    putFillRow(await api.decideFill(customer, theaterId, decision));
+    return null;
+  } catch (error) {
+    return errorMessage(error);
+  }
+}
+
+/** Stores a person's assessment of a difference, or clears it with null; returns the error, or null. */
+export async function assessFill(theaterId: string, verdict: AssessmentVerdict | null): Promise<string | null> {
+  const customer = state.fill.selected;
+  if (!customer) return null;
+  try {
+    putFillRow(await api.assessFillDifference(customer, theaterId, verdict ? { verdict } : null));
+    return null;
+  } catch (error) {
+    return errorMessage(error);
+  }
+}
+
+/** Confirms the assistant's decisions and assessments for these theaters, or all; returns the error, or null. */
+export async function confirmFill(theaterIds?: string[]): Promise<string | null> {
+  const fill = state.fill;
+  const customer = fill.selected;
+  if (!customer) return null;
+  try {
+    putFillCustomer(await api.confirmFillDecisions(customer, theaterIds));
+    fill.preview = null;
+    if (!theaterIds) {
+      await loadFillRows(true);
+      return null;
+    }
+    for (const rows of Object.values(fill.rows)) {
+      for (const row of rows ?? []) {
+        if (!theaterIds.includes(row.theaterId)) continue;
+        if (row.decision?.by === "assistant") row.decision.confirmed = true;
+        if (row.assessment?.by === "assistant") row.assessment.confirmed = true;
+      }
+    }
+    return null;
+  } catch (error) {
+    return errorMessage(error);
+  }
+}
+
+/** Opens the details dialog of a theater of the selected customer and loads them; a late answer for another theater is dropped. */
+export async function openFillDetails(theaterId: string) {
+  const fill = state.fill;
+  const customer = fill.selected;
+  if (!customer) return;
+  const details = { theaterId, data: null as FillDetails | null, error: null as string | null };
+  fill.details = details;
+  try {
+    const data = await api.fillDetails(customer, theaterId);
+    if (fill.details?.theaterId === theaterId && fill.selected === customer) fill.details.data = data;
+  } catch (error) {
+    if (fill.details?.theaterId === theaterId) fill.details.error = errorMessage(error);
+  }
+}
+
+export function closeFillDetails() {
+  state.fill.details = null;
+}
+
+export async function removeFillCustomer(name: string) {
+  try {
+    state.fill.customers = await api.removeFillCustomer(name);
+    if (state.fill.selected === name) selectFillCustomer(state.fill.customers[0]?.customer ?? null);
+    await refreshTables();
+  } catch (error) {
+    state.notice = errorMessage(error);
+  }
+}
+
+/** Puts the script the export would write into `state.fill.preview`; returns the error, or null. */
+export async function previewFillScript(): Promise<string | null> {
+  const customer = state.fill.selected;
+  if (!customer) return null;
+  try {
+    const { script } = await api.previewFillScript(customer, { ...state.fill.target });
+    if (state.fill.selected === customer) state.fill.preview = script;
+    return null;
+  } catch (error) {
+    return errorMessage(error);
+  }
+}
+
+/** Writes the fill script, the undo script, and the report into `directory`; returns the error, or null. */
+export async function exportFill(directory: string): Promise<string | null> {
+  const customer = state.fill.selected;
+  if (!customer) return null;
+  try {
+    const result = await api.exportFill(customer, directory, { ...state.fill.target });
+    if (state.fill.selected === customer) state.fill.exported = result;
+    return null;
+  } catch (error) {
+    return errorMessage(error);
   }
 }

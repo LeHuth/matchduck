@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+address-match.workspace = true
 calamine = "0.40.0"
 chrono = "0.4"
 # Bundled so the app needs no system libduckdb; the first build compiles DuckDB (several minutes).

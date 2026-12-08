@@ -13,14 +13,22 @@ use serde_json::Value;
 use crate::catalog::{Catalog, quote_identifier};
 use crate::database::{self, Access, Database};
 use crate::error::{Error, Result};
+use crate::export::{self, ExportResult, ExportTarget};
 use crate::file_import::{self, ImportOutcome, ImportPlan};
+use crate::fill::{
+    self, AssessmentChange, AssessmentVerdict, DecisionChange, FillCustomer, FillDefinition, FillPage, FillRow,
+    FillStatus, FillStore,
+};
+use crate::fill_details::{self, FillDetails};
 use crate::json_file;
 use crate::matching::{self, MatchSpec};
 use crate::matrix::{self, CustomerSource, CustomerSummary, MatrixOverview};
+use crate::reference::{self, ReferenceOverview, ReferenceSource, ReferenceStore};
 use crate::relations::{self, Relation, RelationStore, RelationsOverview};
 use crate::result_json;
 use crate::settings::Settings;
 use crate::tables::{self, TableInfo};
+use crate::theater_source::{self, TheaterSource};
 
 /// Larger results are cut off, so one careless `SELECT *` can't flood the webview or the MCP client.
 pub const ROW_LIMIT: usize = 1000;
@@ -28,6 +36,8 @@ const MCP_TOKEN_FILE: &str = "mcp-token";
 const DATABASE_FILE: &str = "matchduck.duckdb";
 const SETTINGS_FILE: &str = "settings.json";
 const RELATIONS_FILE: &str = "relations.json";
+const REFERENCE_FILE: &str = "reference.json";
+const FILL_FILE: &str = "fill.json";
 
 pub struct Session {
     database: Database,
@@ -115,6 +125,88 @@ struct SavedTable {
 #[derive(Deserialize)]
 struct TableArgs {
     table: String,
+}
+
+#[derive(Deserialize)]
+struct ReferenceSourceArgs {
+    source: ReferenceSource,
+}
+
+#[derive(Deserialize)]
+struct NameArgs {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct RunFillArgs {
+    customer: String,
+    source: TheaterSource,
+}
+
+#[derive(Deserialize)]
+struct FillRowsArgs {
+    customer: String,
+    /// None lists every status.
+    status: Option<FillStatus>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DecideFillArgs {
+    customer: String,
+    theater_id: String,
+    decision: DecisionChange,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FillDetailsArgs {
+    customer: String,
+    theater_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AssessFillArgs {
+    customer: String,
+    theater_id: String,
+    /// None clears the assessment.
+    assessment: Option<AssessmentChange>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ConfirmFillArgs {
+    customer: String,
+    /// None confirms all of the assistant's decisions and assessments.
+    theater_ids: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+struct PreviewFillArgs {
+    customer: String,
+    /// None writes for `dbo.Theater`, `TheaterID`, and `FFANr`.
+    target: Option<ExportTarget>,
+}
+
+#[derive(Deserialize)]
+struct ExportFillArgs {
+    customer: String,
+    directory: PathBuf,
+    target: Option<ExportTarget>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FillScript {
+    script: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecidedFill {
+    pub row: FillRow,
+    pub customer: FillCustomer,
 }
 
 #[derive(Deserialize)]
@@ -206,6 +298,59 @@ impl Session {
                 let args: TableArgs = parse(command, args)?;
                 self.delete_table(&args.table)?;
                 Ok(Value::Null)
+            }
+            "suggestTheaterSource" => {
+                let args: TableArgs = parse(command, args)?;
+                to_json(self.suggest_theater_source(&args.table)?)
+            }
+            "referenceOverview" => to_json(self.reference_overview()?),
+            "setReferenceSource" => {
+                let args: ReferenceSourceArgs = parse(command, args)?;
+                to_json(self.set_reference_source(args.source)?)
+            }
+            "removeReferenceSource" => {
+                let args: NameArgs = parse(command, args)?;
+                to_json(self.remove_reference_source(&args.name)?)
+            }
+            "rebuildReference" => to_json(self.rebuild_reference()?),
+            "fillOverview" => to_json(self.fill_overview()?),
+            "runFill" => {
+                let args: RunFillArgs = parse(command, args)?;
+                to_json(self.run_fill(&args.customer, args.source)?)
+            }
+            "fillRows" => {
+                let args: FillRowsArgs = parse(command, args)?;
+                to_json(self.fill_rows(&args.customer, args.status)?)
+            }
+            "fillDetails" => {
+                let args: FillDetailsArgs = parse(command, args)?;
+                to_json(self.fill_details(&args.customer, &args.theater_id)?)
+            }
+            "decideFill" => {
+                let args: DecideFillArgs = parse(command, args)?;
+                to_json(self.decide_fill(&args.customer, &args.theater_id, args.decision)?)
+            }
+            "assessFillDifference" => {
+                let args: AssessFillArgs = parse(command, args)?;
+                to_json(self.assess_fill(&args.customer, &args.theater_id, args.assessment)?)
+            }
+            "confirmFillDecisions" => {
+                let args: ConfirmFillArgs = parse(command, args)?;
+                to_json(self.confirm_fill(&args.customer, args.theater_ids.as_deref())?)
+            }
+            "removeFillCustomer" => {
+                let args: CustomerNameArgs = parse(command, args)?;
+                to_json(self.remove_fill_customer(&args.customer)?)
+            }
+            "previewFillScript" => {
+                let args: PreviewFillArgs = parse(command, args)?;
+                to_json(FillScript {
+                    script: self.preview_fill_script(&args.customer, &args.target.unwrap_or_default())?,
+                })
+            }
+            "exportFill" => {
+                let args: ExportFillArgs = parse(command, args)?;
+                to_json(self.export_fill(&args.customer, &args.directory, &args.target.unwrap_or_default())?)
             }
             "listRelations" => to_json(self.list_relations()?),
             "addRelation" => {
@@ -330,6 +475,244 @@ impl Session {
     pub fn add_to_matrix(&self, source: &CustomerSource) -> Result<CustomerSummary> {
         self.database.with_connection(Access::Write, |connection| {
             matrix::add_customer(connection, source)
+        })
+    }
+
+    pub fn suggest_theater_source(&self, table: &str) -> Result<TheaterSource> {
+        self.database.with_connection(Access::Read, |connection| {
+            theater_source::suggest(&Catalog::read(connection)?, table)
+        })
+    }
+
+    pub fn reference_overview(&self) -> Result<ReferenceOverview> {
+        let store: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
+        self.database.with_connection(Access::Read, |connection| {
+            reference::overview(connection, &store)
+        })
+    }
+
+    /// Checks the source's tables, saves `reference.json`, then reloads the source's rows
+    /// and recomputes every issue and status.
+    pub fn set_reference_source(&self, source: ReferenceSource) -> Result<ReferenceOverview> {
+        let path = self.data_dir.join(REFERENCE_FILE);
+        let mut store: ReferenceStore = json_file::load(&path)?;
+        let name = source.name.trim().to_owned();
+        let tables = source.tables.clone();
+        store.set(source)?;
+        self.database.with_connection(Access::Write, |connection| {
+            let catalog = Catalog::read(connection)?;
+            for table in &tables {
+                table.select_sql(&catalog)?;
+            }
+            json_file::save(&path, &store)?;
+            reference::load(connection, &store, Some(&name))?;
+            reference::overview(connection, &store)
+        })
+    }
+
+    pub fn remove_reference_source(&self, name: &str) -> Result<ReferenceOverview> {
+        let path = self.data_dir.join(REFERENCE_FILE);
+        let mut store: ReferenceStore = json_file::load(&path)?;
+        store.remove(name);
+        json_file::save(&path, &store)?;
+        self.database.with_connection(Access::Write, |connection| {
+            reference::remove_missing(connection, &store)?;
+            reference::overview(connection, &store)
+        })
+    }
+
+    /// Reloads every source whose tables exist, for use after importing a newer export.
+    pub fn rebuild_reference(&self) -> Result<ReferenceOverview> {
+        let store: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
+        self.database.with_connection(Access::Write, |connection| {
+            if store.sources.is_empty() {
+                reference::remove_missing(connection, &store)?;
+            } else {
+                reference::load(connection, &store, None)?;
+            }
+            reference::overview(connection, &store)
+        })
+    }
+
+    /// Empty before the first run; reading creates nothing, apart from bringing fill tables
+    /// of an older version up to date.
+    pub fn fill_overview(&self) -> Result<Vec<FillCustomer>> {
+        let store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
+        self.upgrade_fill_tables()?;
+        self.database
+            .with_connection(Access::Read, |connection| fill::overview(connection, &store))
+    }
+
+    /// Checks the source's tables, saves the customer in `fill.json` (keeping its
+    /// decisions), then runs the fill.
+    pub fn run_fill(&self, customer: &str, source: TheaterSource) -> Result<FillCustomer> {
+        let path = self.data_dir.join(FILL_FILE);
+        let mut store: FillStore = json_file::load(&path)?;
+        self.database.with_connection(Access::Write, |connection| {
+            source.select_sql(&Catalog::read(connection)?)?;
+            let definition = store.set(customer, source)?.clone();
+            json_file::save(&path, &store)?;
+            fill::run(connection, &definition)
+        })
+    }
+
+    pub fn fill_rows(&self, customer: &str, status: Option<FillStatus>) -> Result<Vec<FillRow>> {
+        self.database.with_connection(Access::Read, |connection| {
+            fill::rows(connection, customer, status, ROW_LIMIT)
+        })
+    }
+
+    /// The details of one theater of the last run, for the review and the MCP tool `fill_details`.
+    pub fn fill_details(&self, customer: &str, theater_id: &str) -> Result<FillDetails> {
+        let store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
+        let references: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
+        self.upgrade_fill_tables()?;
+        self.database.with_connection(Access::Read, |connection| {
+            fill_details::details(connection, &store, &references, customer, theater_id)
+        })
+    }
+
+    /// A person's decision; it replaces the assistant's, if any.
+    pub fn decide_fill(
+        &self,
+        customer: &str,
+        theater_id: &str,
+        decision: DecisionChange,
+    ) -> Result<DecidedFill> {
+        self.change_fill_row(theater_id, |connection, store| {
+            fill::decide(connection, store, customer, theater_id, decision)
+        })
+    }
+
+    /// A person's assessment of a difference; None clears it.
+    pub fn assess_fill(
+        &self,
+        customer: &str,
+        theater_id: &str,
+        assessment: Option<AssessmentChange>,
+    ) -> Result<DecidedFill> {
+        self.change_fill_row(theater_id, |connection, store| {
+            fill::assess(connection, store, customer, theater_id, assessment)
+        })
+    }
+
+    /// Confirms the assistant's decisions and assessments for these theaters, or all of them.
+    pub fn confirm_fill(&self, customer: &str, theater_ids: Option<&[String]>) -> Result<FillCustomer> {
+        let path = self.data_dir.join(FILL_FILE);
+        let mut store: FillStore = json_file::load(&path)?;
+        self.database.with_connection(Access::Write, |connection| {
+            if fill::needs_upgrade(connection)? {
+                fill::upgrade(connection)?;
+            }
+            let definition = fill::confirm(&mut store, customer, theater_ids)?;
+            json_file::save(&path, &store)?;
+            fill::mirror_decisions(connection, &definition)?;
+            fill::customer_summary(connection, &definition)
+        })
+    }
+
+    /// The assistant's decision on a review row, for the MCP tool `fill_decide`.
+    pub fn assistant_decide_fill(
+        &self,
+        customer: &str,
+        theater_id: &str,
+        decision: DecisionChange,
+        note: &str,
+    ) -> Result<DecidedFill> {
+        self.change_fill_row(theater_id, |connection, store| {
+            fill::assistant_decide(connection, store, customer, theater_id, decision, note)
+        })
+    }
+
+    /// The assistant's assessment of a difference, for the MCP tool `fill_assess`; None clears it.
+    pub fn assistant_assess_fill(
+        &self,
+        customer: &str,
+        theater_id: &str,
+        verdict: Option<AssessmentVerdict>,
+        note: &str,
+    ) -> Result<DecidedFill> {
+        self.change_fill_row(theater_id, |connection, store| {
+            fill::assistant_assess(connection, store, customer, theater_id, verdict, note)
+        })
+    }
+
+    /// A page of `review` or `differs` rows for the MCP tool `fill_rows`.
+    pub fn assistant_fill_rows(
+        &self,
+        customer: &str,
+        status: FillStatus,
+        undecided_only: bool,
+        offset: usize,
+        limit: usize,
+    ) -> Result<FillPage> {
+        let store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
+        let index = store.position(customer).ok_or_else(|| fill::no_customer(customer))?;
+        let name = store.customers[index].name.clone();
+        self.upgrade_fill_tables()?;
+        self.database.with_connection(Access::Read, |connection| {
+            fill::page(connection, &name, status, undecided_only, offset, limit)
+        })
+    }
+
+    /// Applies a change to `fill.json` and saves it first, then mirrors the customer's
+    /// decisions and assessments for the result view.
+    fn change_fill_row(
+        &self,
+        theater_id: &str,
+        change: impl FnOnce(&Connection, &mut FillStore) -> Result<FillDefinition>,
+    ) -> Result<DecidedFill> {
+        let path = self.data_dir.join(FILL_FILE);
+        let mut store: FillStore = json_file::load(&path)?;
+        self.database.with_connection(Access::Write, |connection| {
+            if fill::needs_upgrade(connection)? {
+                fill::upgrade(connection)?;
+            }
+            let definition = change(connection, &mut store)?;
+            json_file::save(&path, &store)?;
+            fill::mirror_decisions(connection, &definition)?;
+            Ok(DecidedFill {
+                row: fill::row(connection, &definition.name, theater_id)?,
+                customer: fill::customer_summary(connection, &definition)?,
+            })
+        })
+    }
+
+    /// Fill tables of an older version lack columns that reading needs; reading checks
+    /// first and only then opens the database for writing.
+    fn upgrade_fill_tables(&self) -> Result<()> {
+        if self.database.with_connection(Access::Read, fill::needs_upgrade)? {
+            self.database.with_connection(Access::Write, fill::upgrade)?;
+        }
+        Ok(())
+    }
+
+    pub fn remove_fill_customer(&self, customer: &str) -> Result<Vec<FillCustomer>> {
+        let path = self.data_dir.join(FILL_FILE);
+        let mut store: FillStore = json_file::load(&path)?;
+        store.remove(customer);
+        json_file::save(&path, &store)?;
+        self.database.with_connection(Access::Write, |connection| {
+            fill::remove_customer(connection, customer)?;
+            fill::overview(connection, &store)
+        })
+    }
+
+    /// The fill script as `exportFill` writes it, without the byte-order mark.
+    pub fn preview_fill_script(&self, customer: &str, target: &ExportTarget) -> Result<String> {
+        let store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
+        self.upgrade_fill_tables()?;
+        self.database.with_connection(Access::Read, |connection| {
+            export::preview(connection, &store, customer, target)
+        })
+    }
+
+    /// Writes the fill script, its undo script, and the report into `directory`.
+    pub fn export_fill(&self, customer: &str, directory: &Path, target: &ExportTarget) -> Result<ExportResult> {
+        let store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
+        self.upgrade_fill_tables()?;
+        self.database.with_connection(Access::Read, |connection| {
+            export::export(connection, &store, customer, directory, target)
         })
     }
 
@@ -593,6 +976,315 @@ mod tests {
                 vec![json!("555"), json!("vs")],
                 vec![json!("777"), json!("sharc")],
             ]
+        );
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn reference_commands_keep_sources_in_reference_json_and_rows_after_a_table_is_deleted() {
+        let dir = scratch_dir("reference");
+        let session = Session::open(dir.clone()).unwrap();
+        assert_eq!(
+            session.handle("referenceOverview", json!(null)).unwrap(),
+            json!({ "sources": [], "numbers": { "total": 0, "confirmed": 0, "single": 0, "disputed": 0 }, "issues": [] })
+        );
+        session
+            .query(
+                "CREATE TABLE sharc_kino AS SELECT * FROM (VALUES (1, 'Scala', 'Warendorf', '1004'), (2, 'Rex', 'Bonn', '12a')) \
+                 t(\"Kino ID\", \"Kino Name\", Stadt, \"FFA ID\")",
+            )
+            .unwrap();
+        let suggested = session
+            .handle("suggestTheaterSource", json!({ "table": "SHARC_KINO" }))
+            .unwrap();
+        assert_eq!(
+            suggested,
+            json!({ "kind": "flat", "table": "sharc_kino", "columns": { "id": "Kino ID", "name": "Kino Name",
+                    "ffa": "FFA ID", "street": null, "postalCode": null, "city": "Stadt" } })
+        );
+
+        let overview = session
+            .handle(
+                "setReferenceSource",
+                json!({ "source": { "name": "SHARC", "tables": [suggested.clone()] } }),
+            )
+            .unwrap();
+
+        assert_eq!(overview["sources"][0]["withNumber"], json!(1));
+        assert_eq!(overview["numbers"]["single"], json!(1));
+        assert_eq!(overview["issues"][0]["kind"], json!("invalidNumber"));
+        assert_eq!(overview["issues"][0]["a"]["ffa"], json!("12a"));
+        assert_eq!(overview["issues"][0]["b"], json!(null));
+        let saved = fs::read_to_string(dir.join(REFERENCE_FILE)).unwrap();
+        assert!(saved.contains("\"kind\": \"flat\""), "{saved}");
+
+        session
+            .handle("deleteTable", json!({ "table": "sharc_kino" }))
+            .unwrap();
+        let rebuilt = session.handle("rebuildReference", json!({})).unwrap();
+        assert_eq!(rebuilt["sources"][0]["missingTables"], json!(["sharc_kino"]));
+        assert_eq!(rebuilt["sources"][0]["withNumber"], json!(1));
+        assert!(rebuilt["sources"][0]["loadedAt"].is_string());
+        let error = session
+            .handle("setReferenceSource", json!({ "source": { "name": "SHARC", "tables": [suggested] } }))
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "The table sharc_kino doesn't exist. Import it, or choose another table."
+        );
+
+        let removed = session
+            .handle("removeReferenceSource", json!({ "name": "sharc" }))
+            .unwrap();
+        assert_eq!(removed["sources"], json!([]));
+        assert_eq!(removed["issues"], json!([]));
+        assert_eq!(
+            session.query("SELECT count(*) FROM ffa_reference").unwrap().rows,
+            vec![vec![json!(0)]]
+        );
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn fill_commands_keep_decisions_in_fill_json_across_a_run_with_a_changed_source() {
+        let dir = scratch_dir("fill");
+        let session = Session::open(dir.clone()).unwrap();
+        assert_eq!(session.handle("fillOverview", json!(null)).unwrap(), json!([]));
+        session
+            .query(
+                "CREATE TABLE sharc_kino AS SELECT * FROM (VALUES (1, 'Scala', 'Klosterstr. 5', 'Warendorf', '1004'), \
+                     (2, 'EM', 'Bolzstr. 4', 'Stuttgart', '2001')) t(\"Kino ID\", \"Kino Name\", \"Straße\", Stadt, \"FFA ID\")",
+            )
+            .unwrap();
+        session
+            .query(
+                "CREATE TABLE kunde AS SELECT * FROM (VALUES ('1', 'Scala-Studio', 'Klosterstraße 5', 'Warendorf', '0'), \
+                     ('2', 'Atelier', 'Bolzstr. 4', 'Stuttgart', '0')) t(TheaterID, Theater, Strasse, Ort, FFANr)",
+            )
+            .unwrap();
+        let reference = session
+            .handle("suggestTheaterSource", json!({ "table": "sharc_kino" }))
+            .unwrap();
+        session
+            .handle("setReferenceSource", json!({ "source": { "name": "SHARC", "tables": [reference] } }))
+            .unwrap();
+        let source = session
+            .handle("suggestTheaterSource", json!({ "table": "kunde" }))
+            .unwrap();
+
+        let ran = session
+            .handle("runFill", json!({ "customer": "Kunde", "source": source }))
+            .unwrap();
+        assert_eq!(ran["counts"]["auto"], json!(1));
+        assert_eq!(ran["check"], json!({ "known": 0, "correct": 0, "wrong": 0, "undecided": 0 }));
+        let decided = session
+            .handle(
+                "decideFill",
+                json!({ "customer": "kunde", "theaterId": "2", "decision": { "kind": "accept", "ffaNr": 2002 } }),
+            )
+            .unwrap();
+        assert_eq!(
+            decided["row"]["decision"],
+            json!({ "kind": "accept", "ffaNr": 2002, "by": "person", "note": null, "confirmed": true })
+        );
+        assert_eq!(decided["row"]["assessment"], json!(null));
+        assert_eq!(decided["row"]["candidates"][0]["verdict"], json!("sameAddress"));
+        assert_eq!(decided["customer"]["counts"]["toFill"], json!(2));
+
+        session
+            .query("CREATE TABLE kunde_neu AS SELECT * FROM kunde")
+            .unwrap();
+        let mut changed = source.clone();
+        changed["table"] = json!("kunde_neu");
+        let rerun = session
+            .handle("runFill", json!({ "customer": "KUNDE", "source": changed }))
+            .unwrap();
+
+        assert_eq!(rerun["source"]["table"], json!("kunde_neu"));
+        assert_eq!(rerun["counts"]["accepted"], json!(1));
+        let saved: Value =
+            serde_json::from_str(&fs::read_to_string(dir.join(FILL_FILE)).unwrap()).unwrap();
+        assert_eq!(saved["customers"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            saved["customers"][0]["decisions"],
+            json!({ "2": { "kind": "accept", "ffaNr": 2002, "by": "person", "note": null, "confirmed": true } })
+        );
+        assert_eq!(saved["customers"][0]["assessments"], json!({}));
+        let review = session
+            .handle("fillRows", json!({ "customer": "kunde", "status": "review" }))
+            .unwrap();
+        assert_eq!(review[0]["theaterId"], json!("2"));
+        assert_eq!(review[0]["decision"]["ffaNr"], json!(2002));
+        assert_eq!(
+            session
+                .query("SELECT theater_id, ffa_nr, origin FROM matchduck_fill_result")
+                .unwrap()
+                .rows,
+            vec![
+                vec![json!("1"), json!(1004), json!("auto")],
+                vec![json!("2"), json!(2002), json!("manual")],
+            ]
+        );
+
+        let preview = session
+            .handle(
+                "previewFillScript",
+                json!({ "customer": "kunde", "target": { "table": "Kino", "ffaColumn": "FFA" } }),
+            )
+            .unwrap();
+        let script = preview["script"].as_str().unwrap();
+        assert!(script.contains("UPDATE [Kino] SET [FFA] = 2002\r\n WHERE [TheaterID] = 2 AND ([FFA] = 0 OR [FFA] IS NULL)"), "{script}");
+        let exported = session
+            .handle("exportFill", json!({ "customer": "kunde", "directory": dir }))
+            .unwrap();
+        assert_eq!(
+            [&exported["filled"], &exported["differs"], &exported["reviewOpen"], &exported["rejected"], &exported["noMatch"]],
+            [&json!(2), &json!(0), &json!(0), &json!(0), &json!(0)]
+        );
+        for key in ["script", "undoScript", "report"] {
+            assert!(Path::new(exported[key].as_str().unwrap()).is_file(), "{key}");
+        }
+
+        let removed = session
+            .handle("removeFillCustomer", json!({ "customer": "kunde" }))
+            .unwrap();
+        assert_eq!(removed, json!([]));
+        assert_eq!(
+            session.query("SELECT count(*) FROM matchduck_fill_decisions").unwrap().rows,
+            vec![vec![json!(0)]]
+        );
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_assistants_decisions_count_at_once_and_a_person_confirms_or_replaces_them() {
+        let dir = scratch_dir("assistant");
+        let session = Session::open(dir.clone()).unwrap();
+        session
+            .query(
+                "CREATE TABLE ref_kino AS SELECT * FROM (VALUES (1, 'Orbit', 'Lindenallee 4', 'Musterstadt', '4101'), \
+                     (2, 'Sternlicht', 'Gartenweg 7', 'Neudorf', '4201')) \
+                 t(\"Kino ID\", \"Kino Name\", \"Straße\", Stadt, \"FFA ID\")",
+            )
+            .unwrap();
+        session
+            .query(
+                "CREATE TABLE kunde AS SELECT * FROM (VALUES ('1', 'Kinowerk', 'Lindenallee 4', 'Musterstadt', '0'), \
+                     ('2', 'Sternlicht', 'Gartenweg 7', 'Neudorf', '4209')) t(TheaterID, Theater, Strasse, Ort, FFANr)",
+            )
+            .unwrap();
+        let reference = session.handle("suggestTheaterSource", json!({ "table": "ref_kino" })).unwrap();
+        session
+            .handle("setReferenceSource", json!({ "source": { "name": "REF", "tables": [reference] } }))
+            .unwrap();
+        let source = session.handle("suggestTheaterSource", json!({ "table": "kunde" })).unwrap();
+        let ran = session.handle("runFill", json!({ "customer": "Kunde", "source": source })).unwrap();
+        assert_eq!([&ran["counts"]["review"], &ran["counts"]["differs"]], [&json!(1), &json!(1)]);
+
+        let decided = session
+            .assistant_decide_fill("kunde", "1", DecisionChange::Accept { ffa_nr: 4101 }, "Same address, the operator's name.")
+            .unwrap();
+        assert_eq!(decided.customer.counts.assistant_decisions, 1);
+        assert_eq!(decided.customer.counts.to_fill_assistant, 1);
+        session
+            .assistant_assess_fill("kunde", "2", Some(AssessmentVerdict::ReferenceRight), "The reference has it in two sources.")
+            .unwrap();
+        assert_eq!(
+            session.query("SELECT theater_id, ffa_nr, origin FROM matchduck_fill_result").unwrap().rows,
+            vec![vec![json!("1"), json!(4101), json!("assistant")]]
+        );
+        let saved: Value = serde_json::from_str(&fs::read_to_string(dir.join(FILL_FILE)).unwrap()).unwrap();
+        assert_eq!(
+            saved["customers"][0]["assessments"],
+            json!({ "2": { "verdict": "referenceRight", "note": "The reference has it in two sources.",
+                           "by": "assistant", "confirmed": false } })
+        );
+
+        let confirmed = session.handle("confirmFillDecisions", json!({ "customer": "kunde" })).unwrap();
+        assert_eq!(
+            [&confirmed["counts"]["assistantDecisions"], &confirmed["counts"]["assistantAssessments"], &confirmed["counts"]["assessed"]],
+            [&json!(0), &json!(0), &json!(1)]
+        );
+        assert_eq!(
+            session.query("SELECT origin FROM matchduck_fill_result").unwrap().rows,
+            vec![vec![json!("manual")]]
+        );
+
+        let assessed = session
+            .handle(
+                "assessFillDifference",
+                json!({ "customer": "kunde", "theaterId": "2", "assessment": { "verdict": "theaterRight" } }),
+            )
+            .unwrap();
+        assert_eq!(
+            assessed["row"]["assessment"],
+            json!({ "verdict": "theaterRight", "note": null, "by": "person", "confirmed": true })
+        );
+        let cleared = session
+            .handle("assessFillDifference", json!({ "customer": "kunde", "theaterId": "2", "assessment": null }))
+            .unwrap();
+        assert_eq!(cleared["row"]["assessment"], json!(null));
+        assert_eq!(cleared["customer"]["counts"]["assessed"], json!(0));
+
+        let replaced = session
+            .handle("decideFill", json!({ "customer": "kunde", "theaterId": "1", "decision": { "kind": "reject" } }))
+            .unwrap();
+        assert_eq!(
+            replaced["row"]["decision"],
+            json!({ "kind": "reject", "by": "person", "note": null, "confirmed": true })
+        );
+        assert_eq!(replaced["customer"]["counts"]["toFill"], json!(0));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn fill_tables_of_the_first_version_are_brought_up_to_date_by_the_overview() {
+        let dir = scratch_dir("upgrade");
+        let session = Session::open(dir.clone()).unwrap();
+        session
+            .query(
+                "CREATE TABLE matchduck_fill (customer VARCHAR NOT NULL, theater_id VARCHAR NOT NULL, name VARCHAR, \
+                     street VARCHAR, postal_code VARCHAR, city VARCHAR, current_ffa INTEGER, status VARCHAR NOT NULL, \
+                     reason VARCHAR, proposed_ffa INTEGER, number_in_use BOOLEAN NOT NULL, ran_at TIMESTAMP NOT NULL)",
+            )
+            .unwrap();
+        session
+            .query(
+                "CREATE TABLE matchduck_fill_candidates (customer VARCHAR NOT NULL, theater_id VARCHAR NOT NULL, \
+                     rank INTEGER NOT NULL, ffa_nr INTEGER NOT NULL, verdict VARCHAR NOT NULL, score DOUBLE NOT NULL, \
+                     number_status VARCHAR NOT NULL, ref_source VARCHAR, ref_id VARCHAR, ref_name VARCHAR, \
+                     ref_street VARCHAR, ref_postal_code VARCHAR, ref_city VARCHAR)",
+            )
+            .unwrap();
+        session
+            .query(
+                "CREATE TABLE matchduck_fill_decisions (customer VARCHAR NOT NULL, theater_id VARCHAR NOT NULL, \
+                     kind VARCHAR NOT NULL, ffa_nr INTEGER)",
+            )
+            .unwrap();
+        session
+            .query("INSERT INTO matchduck_fill_decisions VALUES ('Kunde', '7', 'accept', 4101)")
+            .unwrap();
+        session
+            .query(
+                "CREATE TABLE matchduck_fill_runs (customer VARCHAR NOT NULL, source_table VARCHAR NOT NULL, \
+                     ran_at TIMESTAMP NOT NULL, known BIGINT NOT NULL, correct BIGINT NOT NULL, wrong BIGINT NOT NULL, \
+                     undecided BIGINT NOT NULL)",
+            )
+            .unwrap();
+
+        session.handle("fillOverview", json!(null)).unwrap();
+
+        assert_eq!(
+            session
+                .query("SELECT theater_id, decided_by, note, confirmed FROM matchduck_fill_decisions")
+                .unwrap()
+                .rows,
+            vec![vec![json!("7"), json!("person"), json!(null), json!(true)]]
+        );
+        assert_eq!(
+            session.query("SELECT count(*) FROM matchduck_fill_assessments").unwrap().rows,
+            vec![vec![json!(0)]]
         );
         fs::remove_dir_all(dir).ok();
     }

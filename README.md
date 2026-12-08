@@ -1,8 +1,9 @@
 # matchduck
 
-matchduck is a desktop app for querying CSV and Excel files with SQL. It runs
-[DuckDB](https://duckdb.org) inside the app, so there's no database server to
-set up.
+matchduck is a desktop app for querying CSV files, Excel workbooks, and SQL
+dumps with SQL, and for filling in the missing FFA numbers of a customer's
+theaters. It runs [DuckDB](https://duckdb.org) inside the app, so there's no
+database server to set up.
 
 The app is built with Tauri 2 and Vue 3, like boxoffice-viewer, mail-viewer,
 and aim. Rust runs every query, and Vue only shows what Rust returns.
@@ -27,6 +28,60 @@ and aim. Rust runs every query, and Vue only shows what Rust returns.
   - Columns that both tables have get the source prefix in front, such as
     `VSTobis_Strasse` and `sharc_Strasse`.
   - The window shows the first 1,000 rows of a result.
+- **Reference**: the FFA numbers that matchduck fills in from. Import the SHARC
+  export and the master data, such as the TOBIS `Theater`, `Adresse`, and `Ort`
+  dumps, then click **Add source** and pick each table. matchduck suggests the
+  columns, or the `Adresse` and `Ort` tables of a VS dump. **Add another table**
+  joins sheets such as SHARC's cinema and hall sheets into one source.
+  - The page shows how many numbers the sources confirm, hold alone, or
+    dispute, and lists every difference by kind. A number is disputed when the
+    sources give it to different cinemas, one source uses it twice, or one
+    cinema has different numbers.
+  - No number means `0`, `NULL`, an empty text, or `-`, as SHARC writes it, in
+    the reference and at the customer alike.
+  - After importing a newer export, reload the source, or click **Reload all**.
+  - In SQL and Beekeeper: the view `ffa_reference` has one row per number.
+- **Fill**: compares a customer's theaters with the reference and puts each in
+  one of five states: has a number, differs from the reference, filled
+  automatically, in review, or no match. Click **Add customer**, pick the
+  customer's theater table, and click **Run**.
+  - matchduck never changes a number that a theater already has. Where that
+    number disagrees with the reference, the theater is listed under **Differ**,
+    for someone to check in the customer's database. The view
+    `matchduck_fill_conflicts` lists these conflicts for SQL and Beekeeper.
+  - Two records are the same cinema when their name and address agree. Another
+    cinema at the same address, or the same name at another address, is a
+    candidate for the review, never an automatic fill.
+  - Only a unique, confident match whose number is undisputed and unused at the
+    customer is filled automatically. Everything else waits in **Review**:
+    accept a candidate, type the number, or click **No number**. On
+    **Automatic**, **Reject** takes a fill back; on **No match**, you can type a
+    number. **Undo** removes a decision.
+  - **Details** on a theater shows what you need for a hard case: every column
+    of the theater's row and of each candidate's source rows, such as operator
+    changes, notes, and closed flags, who else in the reference has each
+    candidate's number and why it is disputed, near misses, and the customer's
+    other theaters with that number or at the same address.
+  - Decisions are saved as you make them, in `fill.json`, and survive a new
+    dump. Click **Run again** after importing a new dump or changing the
+    reference.
+  - Each run also tests the matcher on the theaters that already have a number
+    and reports how many it would have got wrong.
+- **Export** (on the **Fill** page): writes four files into a folder that you
+  choose: a T-SQL script that sets the missing numbers, an undo script, a
+  report of every theater, and the conflicts with the reference (both `.csv`,
+  `;`-separated, for Excel).
+  - Every `UPDATE` of the script changes a row only while its `FFANr` is still
+    `0` or `NULL`, and doesn't write a number that another theater already
+    has, so the script never overwrites a number, even if the customer's
+    database changed after the dump. When you accept a number although
+    another theater has it, the script allows that one duplicate and still
+    stops any further one.
+  - The undo script resets only the rows that still hold the number that the
+    script wrote.
+  - **Preview script** shows the script first. Under **Target table**, you can
+    change the table and the two columns, `dbo.Theater`, `TheaterID`, and
+    `FFANr` by default.
 - **Matching matrix**: which theater ID of each customer belongs to which SHARC
   Kino ID. After matching a SHARC table and a customer's table on the FFA
   number, **Add to matrix** (under the result) asks for the SHARC Kino ID
@@ -45,8 +100,8 @@ and aim. Rust runs every query, and Vue only shows what Rust returns.
   - In SQL and Beekeeper: the view `matching_matrix` has one row per SHARC Kino
     ID and one column per customer; `matchduck_matches` holds the pairs and
     `matchduck_unresolved` the ambiguous candidates. IDs are stored as text.
-- **Import CSV and Excel files**: click **+** next to **Tables**, or drop files
-  on the window. A dialog asks for a **source prefix**, the database the files
+- **Import CSV files, Excel workbooks, and SQL dumps**: click **+** next to
+  **Tables**, or drop files on the window. A dialog asks for a **source prefix**, the database the files
   come from, and shows the table names it gives. Each CSV file becomes a table
   named after the prefix and the file, reduced to letters, digits, and underscores:
   prefix `sharc` and `dbo_Ort_2026-12-07.csv` give `sharc_dbo_Ort_2026_12_07`.
@@ -70,9 +125,15 @@ and aim. Rust runs every query, and Vue only shows what Rust returns.
   become `INTEGER` when every value fits, and stay `BIGINT` or `DOUBLE`
   otherwise: Beekeeper's DuckDB driver follows foreign keys past the first level
   only for `INTEGER` columns, and Excel stores every number as `DOUBLE`.
+- **SQL dumps** (`.sql`): matchduck imports a T-SQL dump, `CREATE TABLE` plus
+  `INSERT` statements as Beekeeper exports them, as a table with the column
+  types of the dump. Other statements are skipped. A dump with one table is
+  named like a CSV file; a dump with several gives one table each, named
+  `prefix_file_table`.
 - **Encoding**: files are read as UTF-8. When DuckDB rejects a file as invalid
   UTF-8, it's read again as Latin-1, and the import report says so. Windows-1252
-  matches Latin-1 except for a few characters such as `€`, `„`, and `“`.
+  matches Latin-1 except for a few characters such as `€`, `„`, and `“`. A SQL
+  dump with a UTF-16 byte-order mark is read as UTF-16.
 - **Import report**: the imported tables with their row counts, and for each
   file that failed, DuckDB's error. One broken file doesn't stop the others.
 - **Tables**: the sidebar lists the tables with their row counts. Click one to
@@ -90,7 +151,8 @@ and aim. Rust runs every query, and Vue only shows what Rust returns.
 
 | Path | Contents |
 | --- | --- |
-| `crates/matchduck-core` | The DuckDB connection, the command dispatcher `Session::handle`, and the MCP tools in `mcp.rs`. `database.rs` decides when the database file is open, `relations.rs` checks relations and writes the keys, `file_import.rs` imports CSV files and workbooks, `matching.rs` writes the SQL that matches two tables, `matrix.rs` keeps the matching matrix, `tables.rs` lists the tables, and `result_json.rs` turns DuckDB values into JSON. |
+| `crates/matchduck-core` | The DuckDB connection, the command dispatcher `Session::handle`, and the MCP tools in `mcp.rs`. `database.rs` decides when the database file is open, `relations.rs` checks relations and writes the keys, `file_import.rs` imports CSV files, workbooks, and SQL dumps, `sql_dump.rs` reads T-SQL dumps, `matching.rs` writes the SQL that matches two tables, `matrix.rs` keeps the matching matrix, `tables.rs` lists the tables, and `result_json.rs` turns DuckDB values into JSON. `theater_source.rs` reads a list of cinemas from a flat table or a VS dump, `reference.rs` builds the FFA reference, `fill.rs` runs the fill-in and keeps the decisions, and `export.rs` writes the fill script, the undo script, and the report. |
+| `crates/address-match` | Decides whether two records are the same cinema by name, street, postal code, and city. The name and city logic is ported from sharc-api's `CinemaMatchScorer`; the street is new. Pure functions, no I/O. |
 | `crates/mcp-http` | The MCP endpoint over HTTP on 127.0.0.1, for the dev server and the Tauri app. |
 | `crates/dev-server` | A small HTTP server that exposes the same commands, so the UI also runs in a browser. It also serves `/mcp`. |
 | `src-tauri` | The Tauri shell. One `call` command forwards to `Session::handle`. |
@@ -137,7 +199,8 @@ To build an installer, run `npm run tauri build`.
 
 1. Open `http://localhost:1450`.
 
-In browser mode, the import asks for a path that the dev server can read.
+In browser mode, the import asks for a path that the dev server can read, and the
+export for a folder.
 
 To run the desktop app and the dev server at the same time, give the dev server
 its own data folder: `npm run dev-server -- --data DEV_DATA_FOLDER`. Otherwise
@@ -146,8 +209,9 @@ the two compete for the lock on one database file.
 ## Connect Claude Code
 
 The app serves an MCP endpoint at `http://127.0.0.1:8817/mcp`, in the desktop
-app and the dev server alike. Claude Code gets one tool, `query`, which runs one
-SQL statement in the app's DuckDB and returns at most 1,000 rows.
+app and the dev server alike. Claude Code gets the tool `query`, which runs one
+SQL statement in the app's DuckDB and returns at most 1,000 rows, and the fill
+tools described in [Let Claude do the review](#let-claude-do-the-review).
 
 1. In the app, under **Claude Code**, click **Copy**.
 1. Run the copied command once in a terminal. It looks like this:
@@ -168,11 +232,99 @@ SQL statement in the app's DuckDB and returns at most 1,000 rows.
 - The `query` tool can also change data: whatever Claude Code creates, changes,
   or drops is saved in your database.
 
+## Let Claude do the review
+
+Claude can work through the **Review** and **Differ** tabs of a customer for
+you. Its decisions count at once: a number it accepts goes into the export
+script. Everything it decides stays marked as the assistant's until you confirm
+it, in the app, in the script, and in the report.
+
+What Claude may do, enforced by the app:
+
+- On a review row, accept a candidate's number, or leave the theater without a
+  number. It can't type in a number, give a number that another theater has or
+  gets, accept a number that the reference disputes, or change your decisions.
+- On a differing row, record an assessment: the theater's number looks right,
+  the reference looks right, or unclear. No number changes.
+- Give a one-sentence note with each decision, saying what convinced it.
+
+Before it decides a hard case, Claude reads the theater's context with the
+`fill_details` tool: the full source rows of the theater and its candidates,
+who else has each candidate's number and why it is disputed, near misses, and
+related theaters of the customer. Its note names the fact that decided it. The
+tool only reads; it doesn't widen what Claude may decide. Claude can also read
+all conflicts of a customer from the view `matchduck_fill_conflicts`.
+
+To start:
+
+1. Connect Claude Code as described in
+   [Connect Claude Code](#connect-claude-code), and run the fill for the
+   customer.
+1. In a terminal, start `claude` and paste this prompt, with the customer's
+   name:
+
+   ```
+   Work through the fill review of the customer CUSTOMER in matchduck, using the
+   fill tools. Call fill_customers first. Then read the review rows with
+   fill_rows in batches of 20 and decide each one with fill_decide: accept a
+   candidate only when you are sure it is the same cinema, choose noNumber when
+   the candidate is clearly another venue, and leave the row alone when you
+   can't tell. Call fill_details before you decide a hard case. Then do the same for the differs rows with fill_assess. Give
+   every decision a one-sentence note on what convinced you. Never change the
+   matchduck_fill tables with the query tool. When you are done, summarize how
+   many rows you accepted, left without a number, assessed, and left open, and
+   list the rows you were least sure about.
+   ```
+
+To check what Claude decided:
+
+1. On the **Fill** page, click **Reload**, or switch back to the window. The
+   customer card says how many decisions and assessments of the assistant
+   aren't confirmed yet.
+1. Click **Show them**, or choose **By the assistant** above the list of the
+   **Review** or **Differ** tab. Each row shows the assistant's note.
+1. For each row, click **Confirm** to keep the decision, **Undo** to remove it,
+   or decide the row yourself to replace it.
+1. When you agree with all of them, click **Confirm all** on the customer card.
+
+Until you confirm them, the Export card warns about the numbers that the
+assistant accepted, and the script and the report mark them.
+
 ## Storage
 
 The app data folder (`~/.local/share/dev.matchduck.app/`) holds the database
-`matchduck.duckdb`, `settings.json`, `relations.json`, and the MCP token. Imported tables stay in
-the database until you import the file again or drop the table with SQL.
+`matchduck.duckdb`, `settings.json`, `relations.json`, `reference.json` (the
+reference sources), `fill.json` (the fill customers, their decisions, and
+their assessments), and
+the MCP token. Imported tables stay in the database until you import the file
+again or drop the table with SQL. The JSON files survive deleting the database
+file.
+
+## Fill in a customer's FFA numbers
+
+1. Import the SHARC export (`.xlsx`) and the master data dumps, such as the
+   TOBIS `Theater`, `Adresse`, and `Ort` tables: click **+** next to
+   **Tables**.
+1. On the **Reference** page, click **Add source** for each and pick its
+   tables.
+1. Import the customer's dump with the customer's source prefix.
+1. On the **Fill** page, click **Add customer**, pick the customer's theater
+   table, and click **Run**.
+1. Read the self-check under the counts. When the matcher would have set
+   numbers wrongly, look at those theaters under **Differ** before you trust
+   the automatic fills.
+1. Decide the theaters under **Review**, and reject the automatic fills that
+   are wrong. Theaters that you leave open stay unchanged.
+1. Click **Export** and choose a folder.
+1. Run the fill script against the customer's database, for example in SQL
+   Server Management Studio. It runs in one transaction and ends with a row of
+   `filled`, `skipped`, and `expected`. A theater is skipped when it got a
+   number since the dump, or when another theater has the number by now.
+1. To take the numbers back, run the undo script.
+
+After a new dump of the customer, import it, change the customer's tables
+(the pencil next to the customer) if their names changed, and click **Run
+again**. Your decisions are kept.
 
 ## Relations
 
