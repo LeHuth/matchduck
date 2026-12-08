@@ -75,7 +75,7 @@ onMounted(async () => {
 
       <div v-if="dropHover" class="drop-overlay">
         <FileUp :size="22" />
-        Drop CSV or Excel files to import them
+        Drop CSV, Excel, or SQL dump files to import them
       </div>
     </main>
   </div>

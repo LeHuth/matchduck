@@ -74,12 +74,12 @@ export type ImportOutcome =
   | {
       status: "imported";
       path: string;
-      /** The workbook sheet; null for CSV files. */
+      /** The workbook sheet, or the table of a SQL dump with several; null otherwise. */
       sheet: string | null;
       table: string;
       rows: number;
-      /** The text encoding of a CSV file; null for workbooks. */
-      encoding: "UTF-8" | "Latin-1" | null;
+      /** The text encoding of a CSV file or SQL dump; null for workbooks. */
+      encoding: "UTF-8" | "Latin-1" | "UTF-16" | null;
       /** Sheet columns kept as text because some of their values aren't numbers or dates. */
       textColumns: string[];
     }
@@ -87,7 +87,7 @@ export type ImportOutcome =
 
 export interface PlannedTable {
   path: string;
-  /** The workbook sheet; null for CSV files. */
+  /** The workbook sheet, or the table of a SQL dump with several; null otherwise. */
   sheet: string | null;
   /** Empty when the file can't be imported; `error` then says why. */
   table: string;

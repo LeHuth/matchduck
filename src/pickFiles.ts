@@ -5,14 +5,14 @@ import { isTauri } from "./api";
 /** Native file picker in Tauri; in a browser the dev server can only read paths typed in. */
 export async function pickDataFiles(): Promise<string[]> {
   if (!isTauri) {
-    const typed = window.prompt("Path to a CSV or Excel file, as seen by the dev server:");
+    const typed = window.prompt("Path to a CSV file, Excel workbook, or SQL dump, as seen by the dev server:");
     return typed?.trim() ? [typed.trim()] : [];
   }
   const picked = await open({
     multiple: true,
     directory: false,
     filters: [
-      { name: "CSV and Excel files", extensions: ["csv", "tsv", "txt", "xlsx"] },
+      { name: "CSV, Excel, and SQL files", extensions: ["csv", "tsv", "txt", "xlsx", "sql"] },
       { name: "All files", extensions: ["*"] },
     ],
   });

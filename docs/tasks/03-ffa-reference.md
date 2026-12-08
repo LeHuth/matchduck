@@ -160,6 +160,14 @@ Inline tables in an in-memory database:
 
 ## Check on the real data
 
+How the real workbook arrives, measured after task 1: the tables are
+`sharc_2026_12_03_FFA_SHARC_kino_ffanr` (1,164 rows) and
+`sharc_2026_12_03_FFA_SHARC_saal_ffanr` (3,515 rows). `FFA ID` in the cinema
+sheet is `VARCHAR` (`1004`, one `-`, and one invalid value `4-2-2`);
+`Kino FFA ID` in the hall sheet is `INTEGER`. No value has a fraction. The
+TOBIS tables are `tobis_dbo_Theater_2026_12_07_123050`, `…_Adresse_…`, and
+`…_Ort_…`, with `FFANr` as `INTEGER`.
+
 Import the files (README, end-to-end check), then set `SHARC` with both sheets
 and `TOBIS` as a `Vs` source. Compare with the Data section: SHARC about 1,177
 cinemas and 1,153 distinct numbers, TOBIS 1,267 rows and 1,264 distinct

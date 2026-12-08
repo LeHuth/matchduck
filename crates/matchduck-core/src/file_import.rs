@@ -1,7 +1,8 @@
-//! Imports CSV files and Excel workbooks as tables: one table per CSV file and per sheet,
-//! named after the source prefix, the file, and (in a workbook with several sheets) the
-//! sheet, replacing a table of the same name. DuckDB detects the delimiter, header, and
-//! column types.
+//! Imports CSV files, Excel workbooks, and T-SQL dumps as tables: one table per CSV file,
+//! per sheet, and per dumped table, named after the source prefix, the file, and (in a
+//! workbook or dump with several) the sheet or table, replacing a table of the same name.
+//! DuckDB detects the delimiter, header, and column types of CSV files and sheets; a dump
+//! brings its own types.
 
 use std::path::{Path, PathBuf};
 
@@ -10,7 +11,9 @@ use duckdb::Connection;
 use serde::Serialize;
 
 use crate::catalog::quote_identifier;
+use crate::database::in_transaction;
 use crate::error::{Error, Result};
+use crate::sql_dump::{self, Literal};
 
 /// `rename_all` names the variants; `rename_all_fields` is what makes `text_columns` `textColumns`.
 #[derive(Serialize)]
@@ -22,10 +25,11 @@ use crate::error::{Error, Result};
 pub enum ImportOutcome {
     Imported {
         path: PathBuf,
+        /// The workbook sheet, or the table of a dump with several; None otherwise.
         sheet: Option<String>,
         table: String,
         rows: u64,
-        /// The text encoding a CSV file was read with; None for workbooks.
+        /// The text encoding a CSV file or dump was read with; None for workbooks.
         encoding: Option<Encoding>,
         /// Sheet columns kept as text because some of their values aren't numbers or dates.
         text_columns: Vec<String>,
@@ -45,6 +49,9 @@ pub enum Encoding {
     /// except for 0x80–0x9F (€, „, “ and a few more).
     #[serde(rename = "Latin-1")]
     Latin1,
+    /// Only for dumps, and only with a byte-order mark.
+    #[serde(rename = "UTF-16")]
+    Utf16,
 }
 
 impl Encoding {
@@ -52,6 +59,7 @@ impl Encoding {
         match self {
             Encoding::Utf8 => "utf-8",
             Encoding::Latin1 => "latin-1",
+            Encoding::Utf16 => "utf-16",
         }
     }
 }
@@ -68,6 +76,7 @@ pub struct ImportPlan {
 #[serde(rename_all = "camelCase")]
 pub struct PlannedTable {
     pub path: PathBuf,
+    /// The workbook sheet, or the table of a dump with several; None otherwise.
     pub sheet: Option<String>,
     /// Empty when the file can't be imported; `error` then says why.
     pub table: String,
@@ -78,11 +87,21 @@ pub struct PlannedTable {
     pub collides: bool,
 }
 
-/// One table to create: a CSV file, or one sheet of a workbook.
+/// One table to create: a CSV file, one sheet of a workbook, or one table of a dump.
 struct Source {
     path: PathBuf,
     sheet: Option<String>,
     table: String,
+    content: Content,
+}
+
+enum Content {
+    Csv,
+    Sheet(String),
+    Dump {
+        table: sql_dump::Table,
+        encoding: Encoding,
+    },
 }
 
 pub fn plan(paths: &[PathBuf], prefix: &str, existing_tables: &[String]) -> ImportPlan {
@@ -178,19 +197,20 @@ pub fn import_files(
     outcomes
 }
 
-#[derive(PartialEq)]
 enum Format {
     Csv,
     Workbook,
+    SqlDump,
 }
 
-/// By extension: `.xlsx` is a workbook, everything else is read as CSV.
+/// By extension: `.xlsx` is a workbook, `.sql` a T-SQL dump, everything else is read as CSV.
 fn format(path: &Path) -> Result<Format> {
     let extension = path
         .extension()
         .map(|extension| extension.to_string_lossy().to_lowercase());
     match extension.as_deref() {
         Some("xlsx") => Ok(Format::Workbook),
+        Some("sql") => Ok(Format::SqlDump),
         Some("xls") => Err(Error::UnsupportedFile(format!(
             "{} is in the old Excel format (.xls); save it as .xlsx and import that",
             path.display()
@@ -199,26 +219,57 @@ fn format(path: &Path) -> Result<Format> {
     }
 }
 
-/// A CSV file is one source; a workbook is one source per sheet that isn't empty. A
-/// workbook with a single such sheet is named like a CSV file, without the sheet.
+/// A CSV file is one source; a workbook is one source per sheet that isn't empty, and a
+/// dump one per `CREATE TABLE`. A workbook or dump with a single one is named like a CSV
+/// file, without the sheet or table.
 fn sources(path: &Path, prefix: &str) -> Result<Vec<Source>> {
-    if format(path)? == Format::Csv {
-        return Ok(vec![Source {
+    match format(path)? {
+        Format::Csv => Ok(vec![Source {
             path: path.to_path_buf(),
             sheet: None,
             table: table_name(path, None, prefix),
-        }]);
+            content: Content::Csv,
+        }]),
+        Format::Workbook => {
+            let sheets = sheets_with_cells(path)?;
+            let named_by_sheet = sheets.len() > 1;
+            Ok(sheets
+                .into_iter()
+                .map(|sheet| Source {
+                    path: path.to_path_buf(),
+                    table: table_name(path, named_by_sheet.then_some(sheet.as_str()), prefix),
+                    sheet: Some(sheet.clone()),
+                    content: Content::Sheet(sheet),
+                })
+                .collect())
+        }
+        Format::SqlDump => {
+            let (tables, encoding) = read_dump(path)?;
+            let named_by_table = tables.len() > 1;
+            Ok(tables
+                .into_iter()
+                .map(|table| {
+                    let sheet = named_by_table.then(|| table.name.clone());
+                    Source {
+                        path: path.to_path_buf(),
+                        table: table_name(path, sheet.as_deref(), prefix),
+                        sheet,
+                        content: Content::Dump { table, encoding },
+                    }
+                })
+                .collect())
+        }
     }
-    let sheets = sheets_with_cells(path)?;
-    let named_by_sheet = sheets.len() > 1;
-    Ok(sheets
-        .into_iter()
-        .map(|sheet| Source {
-            path: path.to_path_buf(),
-            table: table_name(path, named_by_sheet.then_some(sheet.as_str()), prefix),
-            sheet: Some(sheet),
-        })
-        .collect())
+}
+
+fn read_dump(path: &Path) -> Result<(Vec<sql_dump::Table>, Encoding)> {
+    let bytes = std::fs::read(path).map_err(Error::io(format!("reading {}", path.display())))?;
+    let unreadable = |error: sql_dump::DumpError| {
+        let separator = if matches!(error, sql_dump::DumpError::Syntax { .. }) { "," } else { "" };
+        Error::UnsupportedFile(format!("{}{separator} {error}", path.display()))
+    };
+    let (text, encoding) = sql_dump::decode(&bytes).map_err(unreadable)?;
+    Ok((sql_dump::parse(&text).map_err(unreadable)?, encoding))
 }
 
 /// DuckDB can read a sheet but not list them, so calamine reads the workbook's sheets.
@@ -251,15 +302,23 @@ struct Imported {
 }
 
 fn import_source(connection: &Connection, source: &Source) -> Result<Imported> {
-    let imported = match &source.sheet {
-        Some(sheet) => import_sheet(connection, source, sheet)?,
-        None => {
+    let imported = match &source.content {
+        Content::Sheet(sheet) => import_sheet(connection, source, sheet)?,
+        Content::Csv => {
             let (rows, encoding) = import_csv(connection, source)?;
             Imported {
                 rows,
                 encoding: Some(encoding),
                 text_columns: Vec::new(),
             }
+        }
+        // The dump's types are explicit, so its columns aren't narrowed.
+        Content::Dump { table, encoding } => {
+            return Ok(Imported {
+                rows: import_dump(connection, &source.table, table)?,
+                encoding: Some(*encoding),
+                text_columns: Vec::new(),
+            });
         }
     };
     narrow_integer_columns(connection, &source.table)?;
@@ -328,6 +387,110 @@ fn import_sheet(connection: &Connection, source: &Source, sheet: &str) -> Result
         }
         Err(error) => Err(error),
     }
+}
+
+/// Appends the values as text (bytes for `BLOB` columns) to a staging table, then creates
+/// the table with the dump's types from it, in one transaction: a value that doesn't fit
+/// its type fails the import and leaves an existing table of the same name alone.
+fn import_dump(connection: &Connection, table: &str, dump: &sql_dump::Table) -> Result<u64> {
+    let staging = format!("{table}_matchduck_staging");
+    let is_blob = |column: &sql_dump::Column| column.data_type == "BLOB";
+    let staging_columns = dump
+        .columns
+        .iter()
+        .map(|column| {
+            let data_type = if is_blob(column) { "BLOB" } else { "VARCHAR" };
+            format!("{} {data_type}", quote_identifier(&column.name))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let casts: Vec<String> = dump
+        .columns
+        .iter()
+        .map(|column| {
+            let name = quote_identifier(&column.name);
+            match column.data_type.as_str() {
+                "BLOB" | "VARCHAR" => name,
+                // A date may be written with a time, as `'2013-08-12T00:00:00'`.
+                "DATE" => format!("CAST(CAST({name} AS TIMESTAMP) AS DATE)"),
+                data_type => format!("CAST({name} AS {data_type})"),
+            }
+        })
+        .collect();
+    in_transaction(connection, || {
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE TABLE {} ({staging_columns})",
+            quote_identifier(&staging)
+        ))?;
+        let mut appender = connection.appender(&staging)?;
+        for row in &dump.rows {
+            let values = row.iter().zip(&dump.columns).map(|(value, column)| {
+                staging_value(value, is_blob(column), &column.data_type)
+            });
+            appender.append_row(duckdb::appender_params_from_iter(values))?;
+        }
+        appender.flush()?;
+        drop(appender);
+        check_casts(connection, &staging, dump, &casts)?;
+        let select = casts
+            .iter()
+            .zip(&dump.columns)
+            .map(|(cast, column)| format!("{cast} AS {}", quote_identifier(&column.name)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE TABLE {} AS SELECT {select} FROM {staging}; DROP TABLE {staging}",
+            quote_identifier(table),
+            staging = quote_identifier(&staging)
+        ))?;
+        Ok(())
+    })?;
+    Ok(dump.rows.len() as u64)
+}
+
+fn staging_value(value: &Literal, blob: bool, data_type: &str) -> duckdb::types::Value {
+    use duckdb::types::Value;
+    match value {
+        Literal::Null => Value::Null,
+        Literal::Binary(bytes) => Value::Blob(bytes.clone()),
+        Literal::Text(text) if blob => Value::Blob(text.as_bytes().to_vec()),
+        // Stored as written, without a time-zone shift.
+        Literal::Text(text) if matches!(data_type, "TIMESTAMP" | "DATE") => {
+            Value::Text(text.trim_end_matches(['Z', 'z']).to_owned())
+        }
+        Literal::Text(text) | Literal::Number(text) => Value::Text(text.clone()),
+    }
+}
+
+/// Names the first column whose values don't fit its type, with one such value, before
+/// DuckDB's own cast error would say only the value.
+fn check_casts(
+    connection: &Connection,
+    staging: &str,
+    dump: &sql_dump::Table,
+    casts: &[String],
+) -> Result<()> {
+    for (column, cast) in dump.columns.iter().zip(casts) {
+        if matches!(column.data_type.as_str(), "BLOB" | "VARCHAR") {
+            continue;
+        }
+        let name = quote_identifier(&column.name);
+        let sql = format!(
+            "SELECT {name} FROM {} WHERE {name} IS NOT NULL AND {} IS NULL LIMIT 1",
+            quote_identifier(staging),
+            cast.replace("CAST(", "TRY_CAST(")
+        );
+        let mut statement = connection.prepare(&sql)?;
+        let mut rows = statement.query([])?;
+        if let Some(row) = rows.next()? {
+            let value: String = row.get(0)?;
+            return Err(Error::UnsupportedFile(format!(
+                "the value '{value}' in column {} of {} isn't a valid {}; correct it in the dump",
+                column.name, dump.name, column.data_type
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Joins a typed read that turned unreadable cells into NULL with a read of every cell as
@@ -669,6 +832,172 @@ mod tests {
             ),
             ["Union 1", "Kino"]
         );
+        fs::remove_dir_all(dir).ok();
+    }
+
+    const THEATER_DUMP: &str = "CREATE TABLE [dbo].Theater (\n\
+          TheaterID int IDENTITY(1,1) NOT NULL,\n\
+          Theater varchar(50)  NOT NULL,\n\
+          Liefersperre bit  NOT NULL,\n\
+          FFANr int  NOT NULL,\n\
+          Betreiberwechseldatum datetime  NULL,\n\
+          Eroeffnung date  NULL,\n\
+          Garantie numeric  NOT NULL,\n\
+          TheaterChangeUID timestamp  NOT NULL,\n\
+        )\n\
+        \n\
+        ALTER TABLE [dbo].Theater ADD CONSTRAINT PK__Theater__TheaterID PRIMARY KEY (TheaterID);\
+        insert into [dbo].[Theater] ([TheaterID], [Theater], [Liefersperre], [FFANr], [Betreiberwechseldatum], [Eroeffnung], [Garantie], [TheaterChangeUID]) \
+        values (44, 'Mike''s Kino', 0, 0, '2013-08-12T23:30:00.000Z', '2001-05-01', 0, X'00000000004fdce5');\n\
+        insert into [dbo].[Theater] ([TheaterID], [Theater], [Liefersperre], [FFANr], [Betreiberwechseldatum], [Eroeffnung], [Garantie], [TheaterChangeUID]) \
+        values (45, 'Union\r\nFilmtheater', 1, 4711, NULL, '2001-05-01T00:00:00.000Z', 12, X'00000000004fdce6');\n";
+
+    #[test]
+    fn imports_a_sql_dump_with_its_types() {
+        let dir = scratch_dir("dump");
+        let file = dir.join("dbo_Theater_2026-12-07_123050.sql");
+        fs::write(&file, THEATER_DUMP).unwrap();
+        let connection = Connection::open_in_memory().unwrap();
+
+        let outcomes = import_files(&connection, &[file], "tobis");
+
+        match &outcomes[..] {
+            [
+                ImportOutcome::Imported {
+                    table,
+                    sheet: None,
+                    rows: 2,
+                    encoding: Some(Encoding::Utf8),
+                    ..
+                },
+            ] => assert_eq!(table, "tobis_dbo_Theater_2026_12_07_123050"),
+            other => panic!("unexpected outcome: {}", serde_json::to_string(other).unwrap()),
+        }
+        assert_eq!(
+            texts(
+                &connection,
+                "SELECT column_name || ' ' || data_type FROM duckdb_columns() \
+                 WHERE table_name = 'tobis_dbo_Theater_2026_12_07_123050' ORDER BY column_index"
+            ),
+            [
+                "TheaterID INTEGER",
+                "Theater VARCHAR",
+                "Liefersperre BOOLEAN",
+                "FFANr INTEGER",
+                "Betreiberwechseldatum TIMESTAMP",
+                "Eroeffnung DATE",
+                "Garantie DECIMAL(18,0)",
+                "TheaterChangeUID BLOB"
+            ]
+        );
+        assert_eq!(
+            texts(
+                &connection,
+                "SELECT concat_ws(' | ', Theater, Liefersperre, FFANr, Betreiberwechseldatum, Eroeffnung, \
+                 Garantie, hex(TheaterChangeUID)) FROM tobis_dbo_Theater_2026_12_07_123050 ORDER BY TheaterID"
+            ),
+            [
+                "Mike's Kino | false | 0 | 2013-08-12 23:30:00 | 2001-05-01 | 0 | 00000000004FDCE5",
+                "Union\r\nFilmtheater | true | 4711 | 2001-05-01 | 12 | 00000000004FDCE6"
+            ]
+        );
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_dump_with_several_tables_gives_one_table_each() {
+        let dir = scratch_dir("dump-tables");
+        let file = dir.join("vs.sql");
+        fs::write(
+            &file,
+            "CREATE TABLE [dbo].[Ort] (OrtID int, Ort varchar(50));\n\
+             CREATE TABLE [dbo].[Adresse] (AdresseID int, OrtID int);\n\
+             INSERT INTO [dbo].[Ort] VALUES (1, 'Köln'), (2, 'Bonn');",
+        )
+        .unwrap();
+
+        let planned = plan(std::slice::from_ref(&file), "tobis", &[]);
+
+        let summary: Vec<(Option<String>, String)> = planned
+            .files
+            .into_iter()
+            .map(|file| (file.sheet, file.table))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                (Some("Ort".into()), "tobis_vs_Ort".into()),
+                (Some("Adresse".into()), "tobis_vs_Adresse".into())
+            ]
+        );
+        let connection = Connection::open_in_memory().unwrap();
+        let outcomes = import_files(&connection, &[file], "tobis");
+        assert!(matches!(&outcomes[1], ImportOutcome::Imported { rows: 0, .. }));
+        assert_eq!(
+            texts(&connection, "SELECT Ort FROM tobis_vs_Ort ORDER BY OrtID"),
+            ["Köln", "Bonn"]
+        );
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_broken_dump_fails_and_leaves_the_earlier_table() {
+        let dir = scratch_dir("dump-broken");
+        let file = dir.join("Ort.sql");
+        let connection = Connection::open_in_memory().unwrap();
+        fs::write(&file, "CREATE TABLE Ort (OrtID int, Ort varchar(50))\nINSERT INTO Ort VALUES (1, 'Köln')").unwrap();
+        import_files(&connection, std::slice::from_ref(&file), "");
+        fs::write(&file, "CREATE TABLE Ort (OrtID int, Ort varchar(50))\nINSERT INTO Ort VALUES (1, 'Köln'), (2, 'Bonn')").unwrap();
+        import_files(&connection, std::slice::from_ref(&file), "");
+        let broken = [
+            "CREATE TABLE Ort (OrtID int, Ort varchar(50))\nINSERT INTO Ort VALUES (3, upper('Bonn'))",
+            "CREATE TABLE Ort (OrtID int, Ort varchar(50))\nINSERT INTO Ort VALUES ('drei', 'Bonn')",
+        ];
+
+        let errors: Vec<String> = broken
+            .iter()
+            .map(|dump| {
+                fs::write(&file, dump).unwrap();
+                match &import_files(&connection, std::slice::from_ref(&file), "")[..] {
+                    [ImportOutcome::Failed { error, .. }] => error.replace(&dir.display().to_string(), "DIR"),
+                    other => panic!("unexpected outcome: {}", serde_json::to_string(other).unwrap()),
+                }
+            })
+            .collect();
+
+        assert_eq!(
+            errors,
+            [
+                "DIR/Ort.sql, line 2: the value upper isn't a literal; matchduck reads only text, numbers, hex values, and NULL",
+                "the value 'drei' in column OrtID of Ort isn't a valid INTEGER; correct it in the dump"
+            ]
+        );
+        assert_eq!(texts(&connection, "SELECT Ort FROM Ort ORDER BY OrtID"), ["Köln", "Bonn"]);
+        assert_eq!(
+            texts(&connection, "SELECT table_name FROM duckdb_tables() ORDER BY table_name"),
+            ["Ort"]
+        );
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_windows_1252_dump_imports_as_latin1() {
+        let dir = scratch_dir("dump-latin1");
+        let file = dir.join("Ort.sql");
+        fs::write(
+            &file,
+            b"CREATE TABLE Ort (OrtID int, Ort varchar(50))\nINSERT INTO Ort VALUES (1, 'T\xf6nning \x84Mitte\x93')",
+        )
+        .unwrap();
+        let connection = Connection::open_in_memory().unwrap();
+
+        let outcomes = import_files(&connection, &[file], "");
+
+        assert!(matches!(
+            &outcomes[..],
+            [ImportOutcome::Imported { encoding: Some(Encoding::Latin1), .. }]
+        ));
+        assert_eq!(texts(&connection, "SELECT Ort FROM Ort"), ["Tönning „Mitte“"]);
         fs::remove_dir_all(dir).ok();
     }
 

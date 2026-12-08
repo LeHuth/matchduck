@@ -14,6 +14,7 @@ pub mod mcp;
 mod relations;
 mod result_json;
 mod settings;
+mod sql_dump;
 mod tables;
 
 pub use api::Session;

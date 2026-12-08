@@ -161,6 +161,9 @@ curl https://sh.rustup.rs | sh -s -- -y --profile minimal
 export PATH=$HOME/.cargo/bin:$PATH
 ```
 
+- **At most 4 compiler jobs.** The machine is a shared desktop. After
+  installing Rust, write `[build]` / `jobs = 4` to `~/.cargo/config.toml`, and
+  never pass a higher `-j`. Never run two cargo builds at once.
 - The Tauri crate can't link here (no webkit). Don't run
   `cargo test --workspace`. Use `cargo test -p matchduck-core`,
   `cargo test -p address-match`, and `cargo build -p dev-server`.
