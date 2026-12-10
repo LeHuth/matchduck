@@ -868,8 +868,8 @@ SELECT @filled AS filled, @skipped AS skipped, 2 AS expected;
 COMMIT TRANSACTION;
 
 -- Differences between this database and the reference. Nothing was changed.
--- 108 Cineplex, Deutschhausstr. 32, 35037 Marburg: The theater has 6001, but the reference has it only for other cinemas: SHARC has it for Capitol, Biegenstr. 8, Marburg.
--- 113 Linden-Theater, Lindenstraße 16, 50226 Frechen: SHARC has 1513 for Linden-Theater, Lindenstr. 16, Frechen, which looks like the same cinema; the theater has 15130.
+-- 108 Cineplex, Deutschhausstr. 32, 35037 Marburg: The customer has 6001, but the reference has it only for other cinemas: SHARC has it for Capitol, Biegenstr. 8, Marburg.
+-- 113 Linden-Theater, Lindenstraße 16, 50226 Frechen: SHARC has 1513 for Linden-Theater, Lindenstr. 16, Frechen, which looks like the same cinema; the customer has 15130.
 "
         .replace("RAN_AT", &ran_at)
         .replace('\n', "\r\n");
@@ -920,7 +920,7 @@ COMMIT TRANSACTION;
         let update = statements(script).into_iter().find(|statement| statement.contains("[TheaterID] = 103")).unwrap();
         assert!(update.ends_with("AND NOT EXISTS (SELECT 1 FROM [dbo].[Theater] WHERE [FFANr] = 2002)"), "{update}");
         assert!(update.contains("AND ([FFANr] = 0 OR [FFANr] IS NULL)"));
-        assert!(line("-- 108 ").ends_with(" Assessment (person): the theater's number looks right."), "{}", line("-- 108 "));
+        assert!(line("-- 108 ").ends_with(" Assessment (person): the customer's number looks right."), "{}", line("-- 108 "));
         assert!(
             line("-- 113 ").ends_with(" Assessment (assistant): the reference looks right. Typing slip: one digit too many."),
             "{}",
@@ -1178,7 +1178,7 @@ COMMIT TRANSACTION;
         assert_eq!(
             row("113"),
             "113;Linden-Theater;Lindenstraße 16;50226;Frechen;15130;15130;differs;\"SHARC has 1513 for Linden-Theater, \
-             Lindenstr. 16, Frechen, which looks like the same cinema; the theater has 15130.\";SHARC;12;Linden-Theater;\
+             Lindenstr. 16, Frechen, which looks like the same cinema; the customer has 15130.\";SHARC;12;Linden-Theater;\
              Lindenstr. 16;Frechen;1,00;;;;;"
         );
         assert!(row("105").starts_with("105;Capitol;Marktstr. 1;89073;Ulm;;;review_open;\"Several cinemas match: "), "{}", row("105"));
@@ -1278,13 +1278,13 @@ COMMIT TRANSACTION;
             lines[1..],
             [
                 format!(
-                    "TOBIS;108;Cineplex;Deutschhausstr. 32;35037;Marburg;6001{}The theater has 6001, but the reference has \
+                    "TOBIS;108;Cineplex;Deutschhausstr. 32;35037;Marburg;6001{}The customer has 6001, but the reference has \
                      it only for other cinemas: SHARC has it for Capitol, Biegenstr. 8, Marburg.;;;;",
                     ";".repeat(10)
                 ),
                 "TOBIS;113;Linden-Theater;Lindenstraße 16;50226;Frechen;15130;1513;SHARC;12;Linden-Theater;Lindenstr. 16;;\
                  Frechen;same;single;\"SHARC has 1513 for Linden-Theater, Lindenstr. 16, Frechen, which looks like the \
-                 same cinema; the theater has 15130.\";theaterRight;;person;yes"
+                 same cinema; the customer has 15130.\";theaterRight;;person;yes"
                     .to_owned(),
             ]
         );

@@ -66,22 +66,22 @@ function firstLine(text: string): string {
 
 <style scoped>
 .report {
-  margin: 10px 14px 0;
-  padding: 8px 12px 10px;
-  border: 1px solid var(--panel-border);
-  border-radius: 8px;
-  background: var(--band);
+  margin: var(--space-sm) var(--space-md) 0;
+  padding: var(--space-xs) var(--space-sm) var(--space-sm);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
 }
 
 .report.failed {
-  border-color: #f0d2d0;
+  border-color: var(--bad-border);
 }
 
 header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-xxs);
 }
 
 .title {
@@ -90,7 +90,7 @@ header {
 
 ul {
   display: grid;
-  gap: 4px;
+  gap: var(--space-xxs);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -99,13 +99,13 @@ ul {
 li {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-xs);
   overflow-wrap: anywhere;
 }
 
 li > svg {
   flex: none;
-  margin-top: 2px;
+  margin-top: var(--space-xxs);
 }
 
 .good {
@@ -122,17 +122,17 @@ li > svg {
   background: none;
   font-weight: 500;
   text-decoration: underline;
-  text-decoration-color: var(--text-3);
+  text-decoration-color: var(--ink-tertiary);
   text-underline-offset: 2px;
 }
 
 .encoding {
-  margin-left: 8px;
-  padding: 1px 6px;
-  border-radius: 999px;
+  margin-left: var(--space-xs);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
   background: var(--warn-band);
   color: var(--warn);
-  font-size: 11.5px;
+  font-size: var(--text-caption);
 }
 
 summary {
@@ -144,10 +144,10 @@ summary {
 }
 
 pre {
-  margin: 6px 0 0;
-  padding: 8px 10px;
-  border-radius: var(--radius);
-  background: var(--panel);
+  margin: var(--space-xs) 0 0;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
   white-space: pre-wrap;
 }
 </style>

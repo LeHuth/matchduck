@@ -15,6 +15,8 @@ import type {
   MatchSpec,
   MatrixOverview,
   QueryResult,
+  IssueVerdict,
+  ReferenceIssueDetails,
   ReferenceOverview,
   ReferenceSource,
   Relation,
@@ -55,6 +57,8 @@ export const state = reactive({
   reference: { sources: [], numbers: { total: 0, confirmed: 0, single: 0, disputed: 0 }, issues: [] } as ReferenceOverview,
   /** A reference command runs; it rebuilds the reference tables. */
   changingReference: false,
+  /** The difference whose details dialog is open, and what loading them gave. */
+  referenceDetails: null as { key: string; data: ReferenceIssueDetails | null; error: string | null } | null,
   /** Tables imported in this session since the reference source that reads them was last loaded. */
   reimportedTables: [] as string[],
   /** The Fill page: the customers with their last run, and the rows of the selected one. */
@@ -307,6 +311,29 @@ async function changeReference(change: () => Promise<ReferenceOverview>): Promis
   } finally {
     state.changingReference = false;
   }
+}
+
+/** A person's assessment of a difference, which settles it; null removes the stored one. */
+export const assessReferenceIssue = (key: string, verdict: IssueVerdict | null) =>
+  changeReference(() => api.assessReferenceIssue(key, verdict));
+
+/** Confirms the assistant's assessments of these differences, or with null of all, which settles them. */
+export const confirmReferenceAssessments = (keys: string[] | null) =>
+  changeReference(() => api.confirmReferenceAssessments(keys));
+
+/** Opens the details dialog of a difference and loads them; a late answer for another one is dropped. */
+export async function openReferenceDetails(key: string) {
+  state.referenceDetails = { key, data: null, error: null };
+  try {
+    const data = await api.referenceIssueDetails(key);
+    if (state.referenceDetails?.key === key) state.referenceDetails.data = data;
+  } catch (error) {
+    if (state.referenceDetails?.key === key) state.referenceDetails.error = errorMessage(error);
+  }
+}
+
+export function closeReferenceDetails() {
+  state.referenceDetails = null;
 }
 
 /** Adds or replaces a source and loads its rows; the dialog shows the error itself. */

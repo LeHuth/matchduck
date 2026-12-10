@@ -61,6 +61,10 @@ async function exportFiles() {
         review; the script leaves {{ openInReview === 1 ? "it" : "them" }} unchanged.
       </template>
     </p>
+    <p v-if="customer.outdated" class="warn">
+      The reference changed after the last run. Run the fill again before you export; the script would be from the old
+      reference.
+    </p>
     <p v-if="customer.counts.toFillAssistant" class="warn">
       {{ customer.counts.toFillAssistant.toLocaleString() }} of these
       {{ customer.counts.toFillAssistant === 1 ? "was" : "were" }} accepted by the assistant and not confirmed by a person.
@@ -111,29 +115,29 @@ p {
 }
 
 .note {
-  margin-top: 4px;
-  font-size: 12px;
+  margin-top: var(--space-xxs);
+  font-size: var(--text-caption);
 }
 
 .warn {
-  margin-top: 4px;
+  margin-top: var(--space-xxs);
   color: var(--warn);
 }
 
 .toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin: 10px 0 0 -4px;
-  padding: 0 4px 0 0;
+  gap: var(--space-xs);
+  margin: var(--space-sm) 0 0 calc(-1 * var(--space-xxs));
+  padding: 0 var(--space-xxs) 0 0;
   border: 0;
   background: none;
-  color: var(--text-1);
+  color: var(--ink);
   font-weight: 500;
 }
 
 .toggle svg {
-  color: var(--text-2);
+  color: var(--ink-subtle);
 }
 
 .toggle .mono {
@@ -142,34 +146,34 @@ p {
 
 .target {
   display: grid;
-  gap: 6px;
+  gap: var(--space-xs);
   max-width: 420px;
-  margin-top: 6px;
+  margin-top: var(--space-xs);
 }
 
 .row {
   display: grid;
   grid-template-columns: 110px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
 }
 
 .label {
-  color: var(--text-2);
+  color: var(--ink-subtle);
   font-weight: 500;
 }
 
 input {
-  height: 28px;
+  height: var(--control-height);
   min-width: 0;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
 }
 
 input:focus {
   outline: none;
-  border-color: var(--focus);
+  border-color: var(--hairline-strong);
 }
 
 input.missing {
@@ -177,29 +181,29 @@ input.missing {
 }
 
 .error {
-  margin-top: 10px;
+  margin-top: var(--space-sm);
   color: var(--bad);
-  font-size: 12px;
+  font-size: var(--text-caption);
   overflow-wrap: anywhere;
 }
 
 .script {
   max-height: 420px;
-  margin: 10px 0 0;
-  padding: 10px 12px;
+  margin: var(--space-sm) 0 0;
+  padding: var(--space-sm) var(--space-sm);
   overflow: auto;
-  border-radius: var(--radius);
-  background: var(--band);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
   white-space: pre;
 }
 
 .exported {
   display: grid;
-  gap: 2px;
-  margin-top: 10px;
-  padding: 8px 12px;
-  border-radius: var(--radius);
-  background: var(--band);
+  gap: var(--space-xxs);
+  margin-top: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
 }
 
 .strong {
@@ -211,7 +215,7 @@ input.missing {
 }
 
 .exported p {
-  margin-top: 4px;
-  font-size: 12px;
+  margin-top: var(--space-xxs);
+  font-size: var(--text-caption);
 }
 </style>

@@ -3,6 +3,11 @@
 //! disagree. Source definitions live in `reference.json`; the rows, issues, and number
 //! statuses are rebuilt from the source tables into `matchduck_reference…` tables, and the
 //! view `ffa_reference` shows one row per number. Rows stay when a source table is deleted.
+//!
+//! A difference between two cinemas can be assessed: one side is right, both are, or unclear.
+//! The assessments live in `reference.json` too. A person's, or an assistant's that a person
+//! confirmed, settles the difference: the wrong side's row moves out of the reference into
+//! `matchduck_reference_ignored`, and the difference into `matchduck_reference_settled`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -13,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::catalog::Catalog;
 use crate::database::in_transaction;
 use crate::error::{Error, Result};
+use crate::fill::DecidedBy;
 use crate::matching::quote_literal;
 use crate::theater_source::{FfaValue, TheaterSource, ffa_number};
 
@@ -20,7 +26,12 @@ pub(crate) const REFERENCE_TABLE: &str = "matchduck_reference";
 pub(crate) const ISSUES_TABLE: &str = "matchduck_reference_issues";
 pub(crate) const NUMBERS_TABLE: &str = "matchduck_reference_numbers";
 pub(crate) const SOURCES_TABLE: &str = "matchduck_reference_sources";
+/// Differences that a confirmed assessment settled, with the columns of the issues table.
+pub(crate) const SETTLED_TABLE: &str = "matchduck_reference_settled";
+/// Rows that a confirmed assessment found wrong, with the columns of the reference table.
+pub(crate) const IGNORED_TABLE: &str = "matchduck_reference_ignored";
 const REFERENCE_VIEW: &str = "ffa_reference";
+const MAX_NOTE: usize = 500;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,6 +45,70 @@ pub struct ReferenceSource {
 #[serde(rename_all = "camelCase", default)]
 pub struct ReferenceStore {
     pub sources: Vec<ReferenceSource>,
+    /// Of differences between two cinemas, keyed by [`ReferenceIssue::key`].
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub assessments: BTreeMap<String, StoredAssessment>,
+}
+
+/// What someone thinks of a difference between the cinemas `a` and `b`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IssueVerdict {
+    /// A's number is right; B's row is wrong.
+    ARight,
+    BRight,
+    /// Neither row is wrong: one cinema under two names, or two cinemas that only look alike.
+    BothRight,
+    Unclear,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum StoredVerdict {
+    OneRight,
+    BothRight,
+    Unclear,
+}
+
+/// An assessment as `reference.json` keeps it. It names the right row instead of a side,
+/// since the sides of a difference can swap when a source is loaded again.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredAssessment {
+    verdict: StoredVerdict,
+    /// The [`row_key`] of the right row, for `oneRight`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    right: Option<String>,
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    by: DecidedBy,
+    #[serde(default = "confirmed_by_default")]
+    confirmed: bool,
+}
+
+fn confirmed_by_default() -> bool {
+    true
+}
+
+/// An assessment of a difference. A person's is confirmed and settles the difference; an
+/// assistant's changes nothing until a person confirms it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueAssessment {
+    pub verdict: IssueVerdict,
+    pub note: Option<String>,
+    pub by: DecidedBy,
+    pub confirmed: bool,
+}
+
+/// An assessment as a person sends it.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueAssessmentChange {
+    pub verdict: IssueVerdict,
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 impl ReferenceStore {
@@ -140,12 +215,40 @@ impl IssueKind {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReferenceIssue {
+    /// Names the difference in the commands and tools; the same whichever side comes first.
+    pub key: String,
     pub kind: IssueKind,
     /// None for an invalid number, and for `cinemaDisputed`, whose sides have different numbers.
     pub ffa_nr: Option<u32>,
     pub detail: String,
     pub a: IssueSide,
     pub b: Option<IssueSide>,
+    /// A confirmed assessment settled it, its own or one that found a side's row wrong.
+    pub settled: bool,
+    pub assessment: Option<IssueAssessment>,
+}
+
+impl ReferenceIssue {
+    fn new(kind: IssueKind, ffa_nr: Option<u32>, detail: String, a: IssueSide, b: Option<IssueSide>) -> ReferenceIssue {
+        let mut rows = vec![row_key(&a)];
+        rows.extend(b.as_ref().map(row_key));
+        rows.sort();
+        ReferenceIssue {
+            key: format!("{}:{}", kind.as_str(), rows.join("|")),
+            kind,
+            ffa_nr,
+            detail,
+            a,
+            b,
+            settled: false,
+            assessment: None,
+        }
+    }
+}
+
+/// Names one row of a source: source, cinema ID, and number.
+fn row_key(side: &IssueSide) -> String {
+    format!("{}/{}/{}", side.source.to_lowercase(), side.id, side.ffa)
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -286,7 +389,7 @@ pub fn overview(connection: &Connection, store: &ReferenceStore) -> Result<Refer
                 _ => numbers.disputed += how_many,
             }
         }
-        issues = read_issues(connection)?;
+        issues = all_issues(connection, store)?;
     }
     let sources = store
         .sources
@@ -446,6 +549,7 @@ fn replace_rows(connection: &Connection, load: &SourceLoad) -> Result<()> {
 fn delete_source(connection: &Connection, name: &str) -> Result<()> {
     for sql in [
         format!("DELETE FROM {REFERENCE_TABLE} WHERE lower(source) = lower(?)"),
+        format!("DELETE FROM {IGNORED_TABLE} WHERE lower(source) = lower(?)"),
         format!("DELETE FROM {ISSUES_TABLE} WHERE kind = 'invalid_number' AND lower(source_a) = lower(?)"),
         format!("DELETE FROM {SOURCES_TABLE} WHERE lower(source) = lower(?)"),
     ] {
@@ -455,8 +559,11 @@ fn delete_source(connection: &Connection, name: &str) -> Result<()> {
 }
 
 /// Drops the rows of sources the store no longer has, puts the sources in the store's
-/// order, and recomputes the issues between rows and the statuses of the numbers.
+/// order, and recomputes the issues between rows and the statuses of the numbers. Rows that
+/// an assessment found wrong come back first, so every difference is found again; the ones
+/// still found wrong then leave the reference.
 fn refresh(connection: &Connection, store: &ReferenceStore) -> Result<()> {
+    ensure_tables(connection)?;
     let names: Vec<String> = store
         .sources
         .iter()
@@ -464,10 +571,13 @@ fn refresh(connection: &Connection, store: &ReferenceStore) -> Result<()> {
         .collect();
     let known = format!("CAST([{}] AS VARCHAR[])", names.join(", "));
     connection.execute_batch(&format!(
-        "DELETE FROM {REFERENCE_TABLE} WHERE NOT list_contains({known}, lower(source)); \
+        "INSERT INTO {REFERENCE_TABLE} SELECT * FROM {IGNORED_TABLE}; \
+         DELETE FROM {IGNORED_TABLE}; \
+         DELETE FROM {REFERENCE_TABLE} WHERE NOT list_contains({known}, lower(source)); \
          DELETE FROM {ISSUES_TABLE} WHERE NOT list_contains({known}, lower(source_a)); \
          DELETE FROM {SOURCES_TABLE} WHERE NOT list_contains({known}, lower(source)); \
          DELETE FROM {ISSUES_TABLE} WHERE kind <> 'invalid_number'; \
+         DELETE FROM {SETTLED_TABLE}; \
          DELETE FROM {NUMBERS_TABLE};"
     ))?;
     for (position, source) in store.sources.iter().enumerate() {
@@ -477,16 +587,31 @@ fn refresh(connection: &Connection, store: &ReferenceStore) -> Result<()> {
         )?;
     }
     let entries = read_entries(connection)?;
-    let (issues, disputed) = find_issues(&entries);
-    insert_rows(
-        connection,
-        ISSUES_TABLE,
-        issues.iter().map(|issue| {
-            issue_values(issue.kind, issue.ffa_nr, &issue.a, issue.b.as_ref(), &issue.detail)
-        }),
-    )?;
+    let mut issues = find_issues(&entries);
+    let ignored = judge(&mut issues, &store.assessments);
+    for (target, settled) in [(ISSUES_TABLE, false), (SETTLED_TABLE, true)] {
+        insert_rows(
+            connection,
+            target,
+            issues.iter().filter(|issue| issue.settled == settled).map(|issue| {
+                issue_values(issue.kind, issue.ffa_nr, &issue.a, issue.b.as_ref(), &issue.detail)
+            }),
+        )?;
+    }
+    let mut disputed: HashSet<u32> = HashSet::new();
+    for issue in issues.iter().filter(|issue| !issue.settled) {
+        if let Some(b) = &issue.b {
+            disputed.extend([&issue.a, b].into_iter().filter_map(|side| side.ffa.parse::<u32>().ok()));
+        }
+    }
     let mut holders: BTreeMap<u32, BTreeSet<&str>> = BTreeMap::new();
+    let mut wrong: BTreeMap<String, &Entry> = BTreeMap::new();
     for entry in &entries {
+        let key = row_key(&entry.side);
+        if ignored.contains(&key) {
+            wrong.insert(key, entry);
+            continue;
+        }
         holders
             .entry(entry.number)
             .or_default()
@@ -502,7 +627,211 @@ fn refresh(connection: &Connection, store: &ReferenceStore) -> Result<()> {
         };
         vec![number.to_string(), literal(Some(status))]
     });
-    insert_rows(connection, NUMBERS_TABLE, statuses)
+    insert_rows(connection, NUMBERS_TABLE, statuses)?;
+    for entry in wrong.values() {
+        let row = "lower(source) = lower(?) AND coalesce(source_id, '') = ? AND ffa_nr = ?";
+        for sql in [
+            format!("INSERT INTO {IGNORED_TABLE} SELECT * FROM {REFERENCE_TABLE} WHERE {row}"),
+            format!("DELETE FROM {REFERENCE_TABLE} WHERE {row}"),
+        ] {
+            connection.execute(&sql, params![entry.side.source, entry.side.id, entry.number as i64])?;
+        }
+    }
+    Ok(())
+}
+
+/// Attaches the assessments, marks the differences that the confirmed ones settle, and
+/// returns the [`row_key`]s of the rows they found wrong. Such a row settles every
+/// difference it is part of.
+fn judge(issues: &mut [ReferenceIssue], assessments: &BTreeMap<String, StoredAssessment>) -> HashSet<String> {
+    let mut ignored = HashSet::new();
+    for issue in issues.iter_mut() {
+        issue.assessment = assessments
+            .get(&issue.key)
+            .and_then(|stored| presented(stored, &issue.a, issue.b.as_ref()));
+        let (Some(assessment), Some(b)) = (&issue.assessment, &issue.b) else {
+            continue;
+        };
+        if !assessment.confirmed {
+            continue;
+        }
+        match assessment.verdict {
+            IssueVerdict::ARight => {
+                ignored.insert(row_key(b));
+            }
+            IssueVerdict::BRight => {
+                ignored.insert(row_key(&issue.a));
+            }
+            IssueVerdict::BothRight => issue.settled = true,
+            IssueVerdict::Unclear => {}
+        }
+    }
+    for issue in issues.iter_mut() {
+        if [Some(&issue.a), issue.b.as_ref()].into_iter().flatten().any(|side| ignored.contains(&row_key(side))) {
+            issue.settled = true;
+        }
+    }
+    ignored
+}
+
+/// The stored assessment in terms of the sides; None when it names a row that is neither.
+fn presented(stored: &StoredAssessment, a: &IssueSide, b: Option<&IssueSide>) -> Option<IssueAssessment> {
+    let verdict = match stored.verdict {
+        StoredVerdict::BothRight => IssueVerdict::BothRight,
+        StoredVerdict::Unclear => IssueVerdict::Unclear,
+        StoredVerdict::OneRight => {
+            let right = stored.right.as_deref()?;
+            if right == row_key(a) {
+                IssueVerdict::ARight
+            } else if right == row_key(b?) {
+                IssueVerdict::BRight
+            } else {
+                return None;
+            }
+        }
+    };
+    Some(IssueAssessment {
+        verdict,
+        note: stored.note.clone(),
+        by: stored.by,
+        confirmed: stored.confirmed,
+    })
+}
+
+/// Recomputes the issues and statuses after the assessments changed.
+pub fn reassess(connection: &Connection, store: &ReferenceStore) -> Result<()> {
+    remove_missing(connection, store)
+}
+
+/// A person's assessment of a difference between two cinemas; None removes the stored one.
+pub fn assess(
+    connection: &Connection,
+    store: &mut ReferenceStore,
+    key: &str,
+    change: Option<IssueAssessmentChange>,
+) -> Result<()> {
+    let Some(change) = change else {
+        store.assessments.remove(key.trim());
+        return Ok(());
+    };
+    let issue = issue(connection, store, key)?;
+    let note = clean_note(change.note.as_deref().unwrap_or_default());
+    if note.chars().count() > MAX_NOTE {
+        return Err(note_too_long(&note));
+    }
+    let stored = stored(&issue, change.verdict, (!note.is_empty()).then_some(note), DecidedBy::Person, true)?;
+    store.assessments.insert(issue.key, stored);
+    Ok(())
+}
+
+/// The assistant's assessment; None removes its own unconfirmed one. It settles nothing
+/// until a person confirms it.
+pub fn assistant_assess(
+    connection: &Connection,
+    store: &mut ReferenceStore,
+    key: &str,
+    verdict: Option<IssueVerdict>,
+    note: &str,
+) -> Result<ReferenceIssue> {
+    let mut issue = issue(connection, store, key)?;
+    if issue.settled {
+        return Err(Error::Match(format!(
+            "The difference {} is settled already. Leave it as it is.",
+            issue.key
+        )));
+    }
+    if let Some(existing) = store.assessments.get(&issue.key) {
+        if existing.by == DecidedBy::Person || existing.confirmed {
+            return Err(Error::Match(format!(
+                "A person assessed the difference {} already; the assistant can't change or clear that \
+                 assessment. Leave it as it is.",
+                issue.key
+            )));
+        }
+    }
+    let Some(verdict) = verdict else {
+        store.assessments.remove(&issue.key);
+        issue.assessment = None;
+        return Ok(issue);
+    };
+    let note = clean_note(note);
+    if note.is_empty() {
+        return Err(Error::Match(format!(
+            "Give a note for the difference {}: one sentence on what convinced you. A person reads it \
+             before confirming the assessment.",
+            issue.key
+        )));
+    }
+    if note.chars().count() > MAX_NOTE {
+        return Err(note_too_long(&note));
+    }
+    let stored = stored(&issue, verdict, Some(note), DecidedBy::Assistant, false)?;
+    issue.assessment = presented(&stored, &issue.a, issue.b.as_ref());
+    store.assessments.insert(issue.key.clone(), stored);
+    Ok(issue)
+}
+
+/// Confirms the assistant's assessments of these differences, or of all; returns how many.
+pub fn confirm(store: &mut ReferenceStore, keys: Option<&[String]>) -> usize {
+    let mut confirmed = 0;
+    for (key, assessment) in store.assessments.iter_mut() {
+        let wanted = keys.is_none_or(|keys| keys.iter().any(|wanted| wanted.trim() == key));
+        if wanted && !assessment.confirmed {
+            assessment.confirmed = true;
+            confirmed += 1;
+        }
+    }
+    confirmed
+}
+
+/// The difference with this key, open or settled.
+pub fn issue(connection: &Connection, store: &ReferenceStore, key: &str) -> Result<ReferenceIssue> {
+    let key = key.trim();
+    let issues = if tables_exist(connection)? { all_issues(connection, store)? } else { Vec::new() };
+    issues.into_iter().find(|issue| issue.key == key).ok_or_else(|| {
+        Error::Match(format!(
+            "The reference has no difference {key}. It may be gone since a source was loaded again; read the \
+             differences again."
+        ))
+    })
+}
+
+fn stored(
+    issue: &ReferenceIssue,
+    verdict: IssueVerdict,
+    note: Option<String>,
+    by: DecidedBy,
+    confirmed: bool,
+) -> Result<StoredAssessment> {
+    let Some(b) = &issue.b else {
+        return Err(Error::Match(format!(
+            "Only a difference between two cinemas can be assessed; {} is about one row. Correct the number in {}.",
+            issue.key, issue.a.source
+        )));
+    };
+    let (verdict, right) = match verdict {
+        IssueVerdict::ARight => (StoredVerdict::OneRight, Some(row_key(&issue.a))),
+        IssueVerdict::BRight => (StoredVerdict::OneRight, Some(row_key(b))),
+        IssueVerdict::BothRight => (StoredVerdict::BothRight, None),
+        IssueVerdict::Unclear => (StoredVerdict::Unclear, None),
+    };
+    Ok(StoredAssessment { verdict, right, note, by, confirmed })
+}
+
+fn clean_note(note: &str) -> String {
+    note.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn note_too_long(note: &str) -> Error {
+    Error::Match(format!(
+        "The note has {} characters; keep it to {MAX_NOTE}, one sentence on what convinced you.",
+        note.chars().count()
+    ))
+}
+
+/// Every row of the reference, sources in the store's order.
+pub(crate) fn rows(connection: &Connection) -> Result<Vec<IssueSide>> {
+    Ok(read_entries(connection)?.into_iter().map(|entry| entry.side).collect())
 }
 
 /// The reference rows, sources in the store's order.
@@ -541,10 +870,9 @@ fn read_entries(connection: &Connection) -> Result<Vec<Entry>> {
     .collect()
 }
 
-/// The issues between reference rows, and the numbers they put in dispute.
-fn find_issues(entries: &[Entry]) -> (Vec<ReferenceIssue>, HashSet<u32>) {
+/// The issues between reference rows.
+fn find_issues(entries: &[Entry]) -> Vec<ReferenceIssue> {
     let mut issues = Vec::new();
-    let mut disputed = HashSet::new();
     for entry in entries {
         let digits = entry.number.to_string();
         if digits.len() != 4 && digits.len() != 7 {
@@ -563,13 +891,13 @@ fn find_issues(entries: &[Entry]) -> (Vec<ReferenceIssue>, HashSet<u32>) {
                      check this one in {source}."
                 )
             };
-            issues.push(ReferenceIssue {
-                kind: IssueKind::UnusualNumber,
-                ffa_nr: Some(entry.number),
+            issues.push(ReferenceIssue::new(
+                IssueKind::UnusualNumber,
+                Some(entry.number),
                 detail,
-                a: entry.side.clone(),
-                b: None,
-            });
+                entry.side.clone(),
+                None,
+            ));
         }
     }
 
@@ -609,14 +937,7 @@ fn find_issues(entries: &[Entry]) -> (Vec<ReferenceIssue>, HashSet<u32>) {
                 } else {
                     continue;
                 };
-                disputed.insert(*number);
-                issues.push(ReferenceIssue {
-                    kind,
-                    ffa_nr: Some(*number),
-                    detail,
-                    a: a.side.clone(),
-                    b: Some(b.side.clone()),
-                });
+                issues.push(ReferenceIssue::new(kind, Some(*number), detail, a.side.clone(), Some(b.side.clone())));
             }
         }
     }
@@ -644,12 +965,10 @@ fn find_issues(entries: &[Entry]) -> (Vec<ReferenceIssue>, HashSet<u32>) {
         if compare(&a.key, &b.key).verdict != Verdict::Same {
             continue;
         }
-        disputed.insert(a.number);
-        disputed.insert(b.number);
-        issues.push(ReferenceIssue {
-            kind: IssueKind::CinemaDisputed,
-            ffa_nr: None,
-            detail: format!(
+        issues.push(ReferenceIssue::new(
+            IssueKind::CinemaDisputed,
+            None,
+            format!(
                 "{} has {} for {}; {} has {} for {}, which looks like the same cinema.",
                 a.side.source,
                 a.number,
@@ -658,11 +977,11 @@ fn find_issues(entries: &[Entry]) -> (Vec<ReferenceIssue>, HashSet<u32>) {
                 b.number,
                 describe(&b.side)
             ),
-            a: a.side.clone(),
-            b: Some(b.side.clone()),
-        });
+            a.side.clone(),
+            Some(b.side.clone()),
+        ));
     }
-    (issues, disputed)
+    issues
 }
 
 /// `Name, Street 1, 12345 City`, without empty parts and placeholders such as `<ohne>`.
@@ -732,7 +1051,36 @@ pub(crate) fn insert_rows(
     Ok(())
 }
 
-fn read_issues(connection: &Connection) -> Result<Vec<ReferenceIssue>> {
+/// The open differences, then the settled ones, each with its assessment.
+fn all_issues(connection: &Connection, store: &ReferenceStore) -> Result<Vec<ReferenceIssue>> {
+    let mut issues = read_issues(connection, ISSUES_TABLE)?;
+    if table_exists(connection, SETTLED_TABLE)? {
+        let mut settled = read_issues(connection, SETTLED_TABLE)?;
+        for issue in &mut settled {
+            issue.settled = true;
+        }
+        issues.extend(settled);
+    }
+    for issue in &mut issues {
+        issue.assessment = store
+            .assessments
+            .get(&issue.key)
+            .and_then(|stored| presented(stored, &issue.a, issue.b.as_ref()));
+    }
+    Ok(issues)
+}
+
+fn table_exists(connection: &Connection, table: &str) -> Result<bool> {
+    let count: i64 = connection.query_row(
+        "SELECT count(*) FROM duckdb_tables() \
+         WHERE database_name = current_database() AND schema_name = 'main' AND table_name = ?",
+        params![table],
+        |row| row.get(0),
+    )?;
+    Ok(count == 1)
+}
+
+fn read_issues(connection: &Connection, table: &str) -> Result<Vec<ReferenceIssue>> {
     let order = ISSUE_KINDS
         .iter()
         .enumerate()
@@ -742,7 +1090,7 @@ fn read_issues(connection: &Connection) -> Result<Vec<ReferenceIssue>> {
     let mut statement = connection.prepare(&format!(
         "SELECT kind, ffa_nr, source_a, id_a, ffa_a, name_a, street_a, postal_code_a, city_a, \
                 source_b, id_b, ffa_b, name_b, street_b, postal_code_b, city_b, detail \
-         FROM {ISSUES_TABLE} \
+         FROM {table} \
          ORDER BY CASE kind {order} END, coalesce(ffa_nr, TRY_CAST(ffa_a AS INTEGER)), source_a, id_a, id_b"
     ))?;
     let rows = statement.query_map([], |row| {
@@ -776,13 +1124,13 @@ fn read_issues(connection: &Connection) -> Result<Vec<ReferenceIssue>> {
         let Some(kind) = IssueKind::parse(&kind) else {
             continue;
         };
-        issues.push(ReferenceIssue {
+        issues.push(ReferenceIssue::new(
             kind,
-            ffa_nr: ffa_nr.and_then(|number| u32::try_from(number).ok()),
+            ffa_nr.and_then(|number| u32::try_from(number).ok()),
             detail,
             a,
             b,
-        });
+        ));
     }
     Ok(issues)
 }
@@ -811,6 +1159,8 @@ fn ensure_tables(connection: &Connection) -> Result<()> {
              postal_code_a VARCHAR, city_a VARCHAR, \
              source_b VARCHAR, id_b VARCHAR, ffa_b VARCHAR, name_b VARCHAR, street_b VARCHAR, \
              postal_code_b VARCHAR, city_b VARCHAR, detail VARCHAR NOT NULL); \
+         CREATE TABLE IF NOT EXISTS {SETTLED_TABLE} AS FROM {ISSUES_TABLE} LIMIT 0; \
+         CREATE TABLE IF NOT EXISTS {IGNORED_TABLE} AS FROM {REFERENCE_TABLE} LIMIT 0; \
          CREATE TABLE IF NOT EXISTS {NUMBERS_TABLE} (ffa_nr INTEGER NOT NULL, status VARCHAR NOT NULL); \
          CREATE TABLE IF NOT EXISTS {SOURCES_TABLE} ( \
              source VARCHAR NOT NULL, position INTEGER NOT NULL, cinemas BIGINT NOT NULL, \
@@ -1175,6 +1525,154 @@ mod tests {
                 "Give the reference source a name, such as SHARC.",
                 "Choose at least one table for the reference source SHARC.",
             ]
+        );
+    }
+
+    fn statuses(connection: &Connection) -> Vec<String> {
+        texts(connection, "SELECT ffa_nr || ' ' || status FROM matchduck_reference_numbers ORDER BY ffa_nr")
+    }
+
+    fn settled(overview: &ReferenceOverview) -> Vec<String> {
+        overview.issues.iter().filter(|issue| issue.settled).map(|issue| issue.key.clone()).collect()
+    }
+
+    const FILMHAUS: &str = "cinema_disputed:sharc/4/6001|tobis/105/6002";
+    const THALIA: &str = "number_disputed:sharc/2/2641|tobis/102/2641";
+
+    #[test]
+    fn an_assistants_assessment_settles_nothing_until_a_person_confirms_it() {
+        let (connection, mut store) = both();
+
+        let issue =
+            assistant_assess(&connection, &mut store, FILMHAUS, Some(IssueVerdict::ARight), " SHARC's hall rows \n agree. ")
+                .unwrap();
+        reassess(&connection, &store).unwrap();
+
+        assert_eq!(
+            issue.assessment,
+            Some(IssueAssessment {
+                verdict: IssueVerdict::ARight,
+                note: Some("SHARC's hall rows agree.".into()),
+                by: DecidedBy::Assistant,
+                confirmed: false
+            })
+        );
+        let before = overview(&connection, &store).unwrap();
+        assert!(settled(&before).is_empty());
+        assert_eq!(before.numbers.disputed, 4);
+        assert_eq!(before.issues.last().unwrap().assessment, issue.assessment);
+
+        assert_eq!(confirm(&mut store, Some(&[FILMHAUS.to_owned()])), 1);
+        reassess(&connection, &store).unwrap();
+
+        let after = overview(&connection, &store).unwrap();
+        assert_eq!(settled(&after), [FILMHAUS]);
+        assert!(after.issues.last().unwrap().assessment.as_ref().unwrap().confirmed);
+        assert_eq!(
+            statuses(&connection),
+            ["419 single", "1004 confirmed", "2641 disputed", "3000 single", "5000 disputed", "6001 single", "7000 single"]
+        );
+        assert_eq!(
+            texts(&connection, "SELECT source || ' ' || source_id || ' ' || ffa_nr FROM matchduck_reference_ignored"),
+            ["TOBIS 105 6002"]
+        );
+        assert!(texts(&connection, "SELECT name FROM ffa_reference WHERE ffa_nr = 6002").is_empty());
+        assert_eq!(
+            texts(&connection, "SELECT kind FROM matchduck_reference_issues WHERE kind = 'cinema_disputed'"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_settled_difference_survives_a_reload_and_comes_back_when_the_assessment_is_removed() {
+        let (connection, mut store) = both();
+        let b_right = IssueAssessmentChange { verdict: IssueVerdict::BRight, note: None };
+        assess(&connection, &mut store, FILMHAUS, Some(b_right)).unwrap();
+        reassess(&connection, &store).unwrap();
+        assert_eq!(statuses(&connection)[5..], ["6002 single", "7000 single"]);
+
+        set(&connection, &mut store, sharc());
+        set(&connection, &mut store, tobis());
+
+        let reloaded = overview(&connection, &store).unwrap();
+        assert_eq!(settled(&reloaded), [FILMHAUS]);
+        assert_eq!(reloaded.issues.last().unwrap().assessment.as_ref().unwrap().verdict, IssueVerdict::BRight);
+        assert_eq!(
+            texts(&connection, "SELECT source || ' ' || source_id FROM matchduck_reference_ignored"),
+            ["SHARC 4"]
+        );
+        assert_eq!(texts(&connection, "SELECT count(*)::VARCHAR FROM matchduck_reference WHERE ffa_nr = 6001"), ["0"]);
+
+        assess(&connection, &mut store, FILMHAUS, None).unwrap();
+        reassess(&connection, &store).unwrap();
+
+        let open = overview(&connection, &store).unwrap();
+        assert!(settled(&open).is_empty());
+        assert_eq!(open.numbers.disputed, 4);
+        assert_eq!(texts(&connection, "SELECT count(*)::VARCHAR FROM matchduck_reference_ignored"), ["0"]);
+        assert_eq!(texts(&connection, "SELECT count(*)::VARCHAR FROM matchduck_reference WHERE ffa_nr = 6001"), ["1"]);
+    }
+
+    #[test]
+    fn both_right_settles_without_dropping_a_row_and_unclear_settles_nothing() {
+        let (connection, mut store) = both();
+        let change = |verdict| Some(IssueAssessmentChange { verdict, note: Some("Checked with the FFA.".into()) });
+
+        assess(&connection, &mut store, THALIA, change(IssueVerdict::Unclear)).unwrap();
+        reassess(&connection, &store).unwrap();
+        assert!(settled(&overview(&connection, &store).unwrap()).is_empty());
+
+        assess(&connection, &mut store, THALIA, change(IssueVerdict::BothRight)).unwrap();
+        reassess(&connection, &store).unwrap();
+
+        assert_eq!(settled(&overview(&connection, &store).unwrap()), [THALIA]);
+        assert_eq!(statuses(&connection)[2], "2641 confirmed");
+        assert_eq!(texts(&connection, "SELECT count(*)::VARCHAR FROM matchduck_reference_ignored"), ["0"]);
+    }
+
+    #[test]
+    fn the_assistant_needs_a_note_and_cant_touch_a_persons_or_a_one_sided_difference() {
+        let (connection, mut store) = both();
+        let person = IssueAssessmentChange { verdict: IssueVerdict::Unclear, note: None };
+        assess(&connection, &mut store, THALIA, Some(person)).unwrap();
+
+        let errors = [
+            (FILMHAUS, Some(IssueVerdict::ARight), " "),
+            (THALIA, Some(IssueVerdict::ARight), "Two sources agree."),
+            (THALIA, None, ""),
+            ("unusual_number:sharc/6/419", Some(IssueVerdict::ARight), "Looks wrong."),
+            ("number_disputed:nothing", Some(IssueVerdict::Unclear), "No idea."),
+        ]
+        .map(|(key, verdict, note)| assistant_assess(&connection, &mut store, key, verdict, note).unwrap_err().to_string());
+
+        assert_eq!(
+            errors,
+            [
+                format!(
+                    "Give a note for the difference {FILMHAUS}: one sentence on what convinced you. A person reads it \
+                     before confirming the assessment."
+                ),
+                format!(
+                    "A person assessed the difference {THALIA} already; the assistant can't change or clear that \
+                     assessment. Leave it as it is."
+                ),
+                format!(
+                    "A person assessed the difference {THALIA} already; the assistant can't change or clear that \
+                     assessment. Leave it as it is."
+                ),
+                "Only a difference between two cinemas can be assessed; unusual_number:sharc/6/419 is about one row. \
+                 Correct the number in SHARC."
+                    .to_owned(),
+                "The reference has no difference number_disputed:nothing. It may be gone since a source was loaded \
+                 again; read the differences again."
+                    .to_owned(),
+            ]
+        );
+        assert_eq!(store.assessments.len(), 1);
+        let saved = serde_json::to_value(&store).unwrap();
+        assert_eq!(
+            saved["assessments"][THALIA],
+            serde_json::json!({ "verdict": "unclear", "note": null, "by": "person", "confirmed": true })
         );
     }
 }

@@ -16,14 +16,18 @@ use crate::error::{Error, Result};
 use crate::export::{self, ExportResult, ExportTarget};
 use crate::file_import::{self, ImportOutcome, ImportPlan};
 use crate::fill::{
-    self, AssessmentChange, AssessmentVerdict, DecisionChange, FillCustomer, FillDefinition, FillPage, FillRow,
+    self, AssessmentChange, AssessmentVerdict, DecidedBy, DecisionChange, FillCustomer, FillDefinition, FillPage, FillRow,
     FillStatus, FillStore,
 };
 use crate::fill_details::{self, FillDetails};
 use crate::json_file;
+use crate::knowledge::{KnowledgeEntry, KnowledgeStore};
 use crate::matching::{self, MatchSpec};
 use crate::matrix::{self, CustomerSource, CustomerSummary, MatrixOverview};
-use crate::reference::{self, ReferenceOverview, ReferenceSource, ReferenceStore};
+use crate::reference::{
+    self, IssueAssessmentChange, IssueVerdict, ReferenceIssue, ReferenceOverview, ReferenceSource, ReferenceStore,
+};
+use crate::reference_details::{self, IssueDetails};
 use crate::relations::{self, Relation, RelationStore, RelationsOverview};
 use crate::result_json;
 use crate::settings::Settings;
@@ -38,6 +42,7 @@ const SETTINGS_FILE: &str = "settings.json";
 const RELATIONS_FILE: &str = "relations.json";
 const REFERENCE_FILE: &str = "reference.json";
 const FILL_FILE: &str = "fill.json";
+const KNOWLEDGE_FILE: &str = "knowledge.json";
 
 pub struct Session {
     database: Database,
@@ -130,6 +135,35 @@ struct TableArgs {
 #[derive(Deserialize)]
 struct ReferenceSourceArgs {
     source: ReferenceSource,
+}
+
+#[derive(Deserialize)]
+struct AddKnowledgeArgs {
+    topic: String,
+    text: String,
+}
+
+#[derive(Deserialize)]
+struct RemoveKnowledgeArgs {
+    id: u32,
+}
+
+#[derive(Deserialize)]
+struct ReferenceIssueArgs {
+    key: String,
+}
+
+#[derive(Deserialize)]
+struct AssessReferenceArgs {
+    key: String,
+    /// None removes the assessment.
+    assessment: Option<IssueAssessmentChange>,
+}
+
+#[derive(Deserialize)]
+struct ConfirmReferenceArgs {
+    /// None confirms all of the assistant's assessments.
+    keys: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -313,6 +347,32 @@ impl Session {
                 to_json(self.remove_reference_source(&args.name)?)
             }
             "rebuildReference" => to_json(self.rebuild_reference()?),
+            "knowledge" => to_json(self.knowledge()?.entries),
+            "addKnowledge" => {
+                let args: AddKnowledgeArgs = parse(command, args)?;
+                self.add_knowledge(&args.topic, &args.text, DecidedBy::Person)?;
+                to_json(self.knowledge()?.entries)
+            }
+            "removeKnowledge" => {
+                let args: RemoveKnowledgeArgs = parse(command, args)?;
+                let path = self.data_dir.join(KNOWLEDGE_FILE);
+                let mut store: KnowledgeStore = json_file::load(&path)?;
+                store.remove(args.id);
+                json_file::save(&path, &store)?;
+                to_json(store.entries)
+            }
+            "referenceIssueDetails" => {
+                let args: ReferenceIssueArgs = parse(command, args)?;
+                to_json(self.reference_issue_details(&args.key)?)
+            }
+            "assessReferenceIssue" => {
+                let args: AssessReferenceArgs = parse(command, args)?;
+                to_json(self.assess_reference_issue(&args.key, args.assessment)?)
+            }
+            "confirmReferenceAssessments" => {
+                let args: ConfirmReferenceArgs = parse(command, args)?;
+                to_json(self.confirm_reference_assessments(args.keys.as_deref())?)
+            }
             "fillOverview" => to_json(self.fill_overview()?),
             "runFill" => {
                 let args: RunFillArgs = parse(command, args)?;
@@ -532,6 +592,95 @@ impl Session {
             }
             reference::overview(connection, &store)
         })
+    }
+
+    /// The notes in `knowledge.json`, which the assistant reads in its briefing.
+    pub fn knowledge(&self) -> Result<KnowledgeStore> {
+        json_file::load(&self.data_dir.join(KNOWLEDGE_FILE))
+    }
+
+    pub fn add_knowledge(&self, topic: &str, text: &str, by: DecidedBy) -> Result<KnowledgeEntry> {
+        let path = self.data_dir.join(KNOWLEDGE_FILE);
+        let mut store: KnowledgeStore = json_file::load(&path)?;
+        let entry = store.add(topic, text, by)?;
+        json_file::save(&path, &store)?;
+        Ok(entry)
+    }
+
+    /// The details of one difference, for the Reference page and the MCP tool `reference_details`.
+    pub fn reference_issue_details(&self, key: &str) -> Result<IssueDetails> {
+        let store: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
+        self.database.with_connection(Access::Read, |connection| {
+            reference_details::details(connection, &store, key)
+        })
+    }
+
+    /// A person's assessment of a difference, which settles it at once; None removes the
+    /// stored one, a person's or the assistant's.
+    pub fn assess_reference_issue(
+        &self,
+        key: &str,
+        assessment: Option<IssueAssessmentChange>,
+    ) -> Result<ReferenceOverview> {
+        self.change_reference_assessments(|connection, store| reference::assess(connection, store, key, assessment))
+    }
+
+    /// Confirms the assistant's assessments of these differences, or of all, which settles them.
+    pub fn confirm_reference_assessments(&self, keys: Option<&[String]>) -> Result<ReferenceOverview> {
+        self.change_reference_assessments(|_, store| {
+            reference::confirm(store, keys);
+            Ok(())
+        })
+    }
+
+    fn change_reference_assessments(
+        &self,
+        change: impl FnOnce(&Connection, &mut ReferenceStore) -> Result<()>,
+    ) -> Result<ReferenceOverview> {
+        let path = self.data_dir.join(REFERENCE_FILE);
+        let mut store: ReferenceStore = json_file::load(&path)?;
+        self.database.with_connection(Access::Write, |connection| {
+            change(connection, &mut store)?;
+            json_file::save(&path, &store)?;
+            reference::reassess(connection, &store)?;
+            reference::overview(connection, &store)
+        })
+    }
+
+    /// The open differences between two cinemas, for the MCP tool `reference_issues`: all
+    /// that match, and how many of them come before `offset`.
+    pub fn assistant_reference_issues(
+        &self,
+        settled: bool,
+        unassessed_only: bool,
+        offset: usize,
+        limit: usize,
+    ) -> Result<(usize, Vec<ReferenceIssue>)> {
+        let issues: Vec<ReferenceIssue> = self
+            .reference_overview()?
+            .issues
+            .into_iter()
+            .filter(|issue| issue.b.is_some() && issue.settled == settled)
+            .filter(|issue| settled || !unassessed_only || issue.assessment.is_none())
+            .collect();
+        Ok((issues.len(), issues.into_iter().skip(offset).take(limit).collect()))
+    }
+
+    /// The assistant's assessment of a difference, for the MCP tool `reference_assess`; None
+    /// clears it. It is saved in `reference.json` and settles nothing.
+    pub fn assistant_assess_reference(
+        &self,
+        key: &str,
+        verdict: Option<IssueVerdict>,
+        note: &str,
+    ) -> Result<ReferenceIssue> {
+        let path = self.data_dir.join(REFERENCE_FILE);
+        let mut store: ReferenceStore = json_file::load(&path)?;
+        let issue = self.database.with_connection(Access::Read, |connection| {
+            reference::assistant_assess(connection, &mut store, key, verdict, note)
+        })?;
+        json_file::save(&path, &store)?;
+        Ok(issue)
     }
 
     /// Empty before the first run; reading creates nothing, apart from bringing fill tables

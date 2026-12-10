@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { computed, reactive } from "vue";
 import { Check, CircleAlert, Plus, Trash2, X } from "lucide-vue-next";
+import SelectMenu from "../components/SelectMenu.vue";
 import { addRelation, applyKeys, dismissSuggestion, removeRelation, state } from "../store";
+import { tableSelectGroups } from "../tableGroups";
 import type { Relation } from "../types";
 
 const draft = reactive<Relation>({ table: "", column: "", refTable: "", refColumn: "" });
 
 const columnsOf = (table: string) => state.tables.find((candidate) => candidate.name === table)?.columns ?? [];
+const columnOptions = (table: string) => columnsOf(table).map((column) => ({ value: column.name, label: column.name }));
+const tableGroups = computed(() => tableSelectGroups(state.tables));
 const draftComplete = computed(() => Boolean(draft.table && draft.column && draft.refTable && draft.refColumn));
 const waitingForKeys = computed(() => state.relations.relations.some((relation) => !relation.problem && !relation.hasKey));
 
@@ -79,23 +83,29 @@ async function addDraft() {
         <span class="card-title">Add a relation</span>
       </div>
       <div class="form">
-        <select v-model="draft.table" @change="draft.column = ''">
-          <option value="" disabled>Table</option>
-          <option v-for="table in state.tables" :key="table.name">{{ table.name }}</option>
-        </select>
-        <select v-model="draft.column" :disabled="!draft.table">
-          <option value="" disabled>Column</option>
-          <option v-for="column in columnsOf(draft.table)" :key="column.name">{{ column.name }}</option>
-        </select>
+        <SelectMenu v-model="draft.table" :groups="tableGroups" placeholder="Table" label="Table" @change="draft.column = ''" />
+        <SelectMenu
+          v-model="draft.column"
+          :options="columnOptions(draft.table)"
+          :disabled="!draft.table"
+          placeholder="Column"
+          label="Column"
+        />
         <span class="muted">→</span>
-        <select v-model="draft.refTable" @change="draft.refColumn = ''">
-          <option value="" disabled>Points to table</option>
-          <option v-for="table in state.tables" :key="table.name">{{ table.name }}</option>
-        </select>
-        <select v-model="draft.refColumn" :disabled="!draft.refTable">
-          <option value="" disabled>Column</option>
-          <option v-for="column in columnsOf(draft.refTable)" :key="column.name">{{ column.name }}</option>
-        </select>
+        <SelectMenu
+          v-model="draft.refTable"
+          :groups="tableGroups"
+          placeholder="Points to table"
+          label="Points to table"
+          @change="draft.refColumn = ''"
+        />
+        <SelectMenu
+          v-model="draft.refColumn"
+          :options="columnOptions(draft.refTable)"
+          :disabled="!draft.refTable"
+          placeholder="Column"
+          label="Column it points to"
+        />
         <button class="pill active" :disabled="!draftComplete || state.changingRelations" @click="addDraft">Add</button>
       </div>
     </section>
@@ -105,13 +115,14 @@ async function addDraft() {
 <style scoped>
 .relations {
   display: grid;
-  gap: 12px;
+  gap: var(--space-sm);
   max-width: 860px;
 }
 
 h1 {
-  margin: 0 0 4px;
-  font-size: 18px;
+  margin: 0 0 var(--space-xxs);
+  font-size: var(--text-card-title);
+  letter-spacing: -0.4px;
   font-weight: 500;
 }
 
@@ -121,7 +132,7 @@ p {
 
 .rows {
   display: grid;
-  gap: 2px;
+  gap: var(--space-xxs);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -130,9 +141,9 @@ p {
 .rows li {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 5px 0;
-  border-bottom: 1px solid var(--border);
+  gap: var(--space-xs);
+  padding: var(--space-xxs) 0;
+  border-bottom: 1px solid var(--hairline);
 }
 
 .rows li:last-child {
@@ -141,25 +152,25 @@ p {
 
 .rows li > svg {
   flex: none;
-  margin-top: 3px;
+  margin-top: var(--space-xxs);
 }
 
 .relation {
   flex: 1;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--text-caption);
   overflow-wrap: anywhere;
 }
 
 .relation-detail {
   display: grid;
   flex: 1;
-  gap: 2px;
+  gap: var(--space-xxs);
   min-width: 0;
 }
 
 .status {
-  font-size: 12px;
+  font-size: var(--text-caption);
   overflow-wrap: anywhere;
 }
 
@@ -175,15 +186,11 @@ p {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 
-select {
-  height: 28px;
+.select {
   min-width: 150px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
+  max-width: 280px;
 }
 </style>

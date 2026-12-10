@@ -173,13 +173,13 @@ const decisionText = (row: FillRow) =>
 
 <style scoped>
 p {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-xs);
   overflow-wrap: anywhere;
 }
 
 .details {
   display: grid;
-  gap: 16px;
+  gap: var(--space-md);
   min-width: 0;
 }
 
@@ -188,8 +188,8 @@ section {
 }
 
 h3 {
-  margin: 0 0 6px;
-  font-size: 13px;
+  margin: 0 0 var(--space-xs);
+  font-size: var(--text-body-sm);
   font-weight: 500;
 }
 
@@ -198,7 +198,7 @@ h3 {
 }
 
 .note {
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .warn {
@@ -207,19 +207,19 @@ h3 {
 
 .error {
   color: var(--bad);
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .block {
-  padding: 8px 0;
-  border-top: 1px solid var(--border);
+  padding: var(--space-xs) 0;
+  border-top: 1px solid var(--hairline);
 }
 
 .block-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 12px;
+  gap: var(--space-xxs) var(--space-sm);
 }
 
 .scroll {
@@ -233,16 +233,16 @@ h3 {
 
 .list th,
 .list td {
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-xxs) var(--space-xs);
+  border-bottom: 1px solid var(--hairline);
   text-align: left;
   vertical-align: top;
   overflow-wrap: anywhere;
 }
 
 .list th {
-  color: var(--text-2);
-  font-size: 12px;
+  color: var(--ink-subtle);
+  font-size: var(--text-caption);
   font-weight: 500;
 }
 
@@ -257,10 +257,10 @@ h3 {
 }
 
 .issues {
-  margin: 6px 0 0;
+  margin: var(--space-xs) 0 0;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .issues li {
@@ -268,6 +268,6 @@ h3 {
 }
 
 .issues li + li {
-  margin-top: 4px;
+  margin-top: var(--space-xxs);
 }
 </style>

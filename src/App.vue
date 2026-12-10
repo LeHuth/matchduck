@@ -110,21 +110,20 @@ onMounted(async () => {
   flex-direction: column;
   flex: 1;
   min-width: 0;
-  margin: 8px 8px 8px 0;
-  border: 1px solid var(--panel-border);
-  border-radius: 10px;
-  background: var(--panel);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
+  margin: var(--space-xs) var(--space-xs) var(--space-xs) 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
   overflow: hidden;
 }
 
 .topbar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 46px;
-  padding: 0 18px;
-  border-bottom: 1px solid var(--panel-border);
+  gap: var(--space-xs);
+  height: 48px;
+  padding: 0 var(--space-md);
+  border-bottom: 1px solid var(--hairline);
   flex: none;
 }
 
@@ -132,35 +131,35 @@ onMounted(async () => {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--text-2);
+  color: var(--ink-subtle);
 }
 
 .crumb.current {
-  color: var(--text-1);
+  color: var(--ink);
   font-weight: 500;
 }
 
 .crumb-separator {
-  color: var(--text-3);
+  color: var(--ink-tertiary);
 }
 
 .notice {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin: 10px 14px 0;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: var(--band);
-  border: 1px solid var(--panel-border);
+  gap: var(--space-sm);
+  margin: var(--space-sm) var(--space-md) 0;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
   overflow-wrap: anywhere;
 }
 
 .content {
   flex: 1;
   overflow: auto;
-  padding: 10px 14px 16px;
+  padding: var(--space-sm) var(--space-md) var(--space-md);
 }
 
 .progress {
@@ -177,7 +176,7 @@ onMounted(async () => {
   position: absolute;
   inset: 0 auto 0 0;
   width: 35%;
-  background: var(--text-2);
+  background: var(--ink-subtle);
   animation: progress-slide 1.1s ease-in-out infinite;
 }
 
@@ -207,11 +206,11 @@ onMounted(async () => {
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 8px;
-  background: var(--panel);
-  border: 2px dashed var(--focus);
-  border-radius: 10px;
-  color: var(--text-2);
+  gap: var(--space-xs);
+  background: var(--surface-1);
+  border: 2px dashed var(--hairline-strong);
+  border-radius: var(--radius-lg);
+  color: var(--ink-subtle);
   font-weight: 500;
 }
 </style>

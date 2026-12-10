@@ -67,9 +67,13 @@ the differences between the sources.
    reference.
 
 1. Read the sentence under the counts. It says how many of the theaters that
-   already have a number the matcher would have set wrongly. If there are any,
-   click **See them under Differ.** and look at those theaters before you trust
-   the automatic fills.
+   already have a number the matcher would have set to another number. If there
+   are any, click **See them under Differ.** and look at those theaters before
+   you trust the automatic fills.
+
+If the reference changes after a run, for example because you reload a source,
+the customer card says so. Click **Run again**; until then the counts, the
+review, and the export are from the old reference.
 
 ### Review the open theaters
 
@@ -172,9 +176,16 @@ A reference cinema that fits none of these isn't a candidate.
 ### Automatic fills
 
 A theater is filled automatically when exactly one reference cinema is the same
-cinema, its number isn't disputed, and no other theater of the customer has or
-gets that number. Every other theater with a candidate goes to the review, and
-a theater without a candidate is listed under **No match**.
+cinema, its number isn't disputed, the number fits the theater, and no other
+theater of the customer has or gets that number. Every other theater with a
+candidate goes to the review, and a theater without a candidate is listed under
+**No match**.
+
+A number fits when it has 4 digits, or 7 digits for an open-air or drive-in
+theater. A number of another length is a typo or a hall's number. A 7-digit
+number for a theater whose name doesn't say open air, such as `Open Air`, `OA`,
+`Freiluft`, `Autokino`, `Sommerkino`, or `Filmnächte`, is often the open-air
+event of a regular cinema. Both go to the review.
 
 A theater that has a number keeps it. If its number disagrees with the
 reference, the theater is listed under **Differ**, for someone to check in the
@@ -189,8 +200,17 @@ A theater that the customer marks as closed is left alone and listed under
 Each run also tests the matcher on the theaters that already have a number. It
 treats them as if they had none, applies the same rules, and compares the
 result with the real number. The sentence under the counts reports how many it
-would have set correctly, how many wrongly, and how many it would have left
-open.
+would have set to the number they have, how many to another number, and how
+many it would have left open.
+
+Another number doesn't always mean that the matcher is wrong: the customer's
+number can be the wrong one. Either way, the two databases disagree about
+that cinema, so expect a similar share among the automatic fills.
+
+The customer's dump can be a reference source too. Its rows are never evidence
+for its own theaters, and in this test they don't make a number count as
+disputed. Otherwise every disagreement with the customer would be left open
+and none would show up as another number.
 
 ### The script
 

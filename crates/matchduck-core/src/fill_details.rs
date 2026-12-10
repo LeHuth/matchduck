@@ -220,7 +220,7 @@ fn reference_tables_exist(connection: &Connection) -> Result<bool> {
 }
 
 /// The rows of `source` with the ID; a table or column that is gone becomes the problem text.
-fn source_rows(connection: &Connection, catalog: &Catalog, source: &TheaterSource, id: &str) -> SourceRows {
+pub(crate) fn source_rows(connection: &Connection, catalog: &Catalog, source: &TheaterSource, id: &str) -> SourceRows {
     let table = Some(source.main_table().to_owned());
     match read_rows(connection, catalog, source, id) {
         Ok((total, rows)) => SourceRows { table, total, rows, problem: None },
@@ -373,7 +373,7 @@ fn candidate_rows(
 }
 
 /// The number's status, every reference row with it, and the differences that involve it.
-fn number_details(connection: &Connection, reference_exists: bool, number: u32) -> Result<NumberDetails> {
+pub(crate) fn number_details(connection: &Connection, reference_exists: bool, number: u32) -> Result<NumberDetails> {
     let mut details = NumberDetails { ffa_nr: number, status: None, holders: Vec::new(), issues: Vec::new() };
     if !reference_exists {
         return Ok(details);

@@ -1,29 +1,79 @@
-/* Same Linear-inspired light theme as boxoffice-viewer, mail-viewer and aim: neutral chrome, hairline borders; colour is reserved for problems. */
+/*
+ * Tokens from docs/DESIGN.md, in light mode: the document's inverse colours carry the surfaces, the ink
+ * ladder is the dark one turned around, and lavender stays the one accent (primary action, focus, links).
+ * Colour beyond that is reserved for problems (warn, bad).
+ *
+ * Spacing: every gap, padding, and margin is a --space-* token (4px base). The only literal values are
+ * the component specs of DESIGN.md: buttons 8px 14px, inputs 8px 12px, status badges 2px 8px, tabs 6px 14px.
+ */
 :root {
-  --app-bg: #f5f5f6;
-  --panel: #ffffff;
-  --panel-border: #e6e6e9;
-  --band: #f4f4f5;
-  --hover: #eeeef0;
-  --selected: #e8e8eb;
-  --border: #e4e4e7;
-  --text-1: #1b1b1f;
-  --text-2: #6b6b76;
-  --text-3: #9d9da7;
-  --focus: #a8a8b3;
-  --good: #0f7b2c;
+  /* Accent */
+  --primary: #5e6ad2;
+  --on-primary: #ffffff;
+  /* DESIGN.md lightens on hover; on a light canvas white text needs the darker step instead. */
+  --primary-hover: #4e5ac4;
+  --primary-pressed: #5e69d1;
+  --focus-ring: rgb(94 105 209 / 50%);
+
+  /* Surfaces: canvas behind the panels, then the lift ladder */
+  --canvas: #f5f6f6;
+  --surface-1: #ffffff;
+  --surface-2: #f6f7f7;
+  --surface-3: #eff0f1;
+  --surface-4: #e8e9eb;
+  --hairline: #e6e7e9;
+  --hairline-strong: #d3d4d8;
+  --hairline-tertiary: #c4c5ca;
+
+  /* Ink */
+  --ink: #08090a;
+  --ink-muted: #3c4149;
+  --ink-subtle: #6b6f76;
+  --ink-tertiary: #8a8f98;
+
+  /* Semantic */
+  --good: #1f8a39;
   --bad: #c93c37;
   --bad-band: #fbeceb;
+  --bad-border: #f0d2d0;
   --warn: #9a6400;
   --warn-band: #fdf4e3;
-  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
-  --radius: 6px;
+  --overlay: rgb(8 9 10 / 24%);
 
-  font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--text-1);
-  background: var(--app-bg);
+  /* Spacing */
+  --space-xxs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-xxl: 48px;
+
+  /* Radii */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 9999px;
+
+  /* Type */
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  --text-caption: 12px;
+  --text-mono: 13px;
+  --text-eyebrow: 13px;
+  --text-body-sm: 14px;
+  --text-card-title: 22px;
+
+  /* One height for buttons, inputs, and selects: 8px + 14px type + 8px. */
+  --control-height: 32px;
+
+  font-family: var(--font);
+  font-size: var(--text-body-sm);
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--canvas);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -55,37 +105,207 @@ button:disabled {
   opacity: 0.55;
 }
 
+/* Focus ring: 2px lavender at 50%. */
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+  border-color: var(--hairline-strong);
+}
+
+/*
+ * Dropdowns (SelectMenu.vue). The button follows the text-input spec: 32px, 8px corners, hairline, white
+ * surface, 12px inset. The list is a lifted menu: white, a stronger hairline, 12px corners around 4px of
+ * padding, so its 8px options run concentric with it, as in the toggles.
+ */
+.select {
+  display: inline-grid;
+  min-width: 0;
+}
+
+.select-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  width: 100%;
+  min-width: 0;
+  height: var(--control-height);
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--ink);
+  font-size: var(--text-body-sm);
+  line-height: 1.2;
+  text-align: left;
+}
+
+.select-trigger:hover:not(:disabled) {
+  border-color: var(--hairline-strong);
+}
+
+.select-trigger.open {
+  border-color: var(--hairline-strong);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+.select-trigger:disabled {
+  background: var(--surface-2);
+}
+
+.select.invalid .select-trigger {
+  border-color: var(--warn);
+}
+
+/* Nothing chosen yet: the placeholder ("Choose a table") reads as a hint, not a value. */
+.select-trigger.placeholder .select-value {
+  color: var(--ink-tertiary);
+}
+
+.select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-chevron {
+  flex: none;
+  color: var(--ink-subtle);
+  transition: transform 0.12s ease;
+}
+
+.select-trigger.open .select-chevron {
+  transform: rotate(180deg);
+}
+
+.select-hint {
+  margin-left: var(--space-xs);
+  color: var(--ink-tertiary);
+  font-size: var(--text-caption);
+}
+
+.select-list {
+  position: fixed;
+  z-index: 50;
+  max-width: min(480px, calc(100vw - var(--space-md)));
+  overflow-y: auto;
+  padding: var(--space-xxs);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+  box-shadow: 0 8px 24px rgb(8 9 10 / 10%);
+  font-size: var(--text-body-sm);
+}
+
+.select-section + .select-section {
+  margin-top: var(--space-xxs);
+  padding-top: var(--space-xxs);
+  border-top: 1px solid var(--hairline);
+}
+
+/* eyebrow: 500 weight with a little positive tracking marks the heading as taxonomy. */
+.select-group {
+  padding: var(--space-xs) var(--space-xs) var(--space-xxs);
+  color: var(--ink-tertiary);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  letter-spacing: 0.4px;
+}
+
+.select-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--control-height);
+  padding: 0 var(--space-xs);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.select-option.active {
+  background: var(--surface-3);
+}
+
+.select-option.chosen {
+  font-weight: 500;
+}
+
+.select-option[aria-disabled="true"] {
+  color: var(--ink-tertiary);
+  cursor: default;
+}
+
+.select-option-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-check {
+  flex: none;
+  color: var(--primary);
+}
+
+.select-empty {
+  padding: var(--space-xs);
+  color: var(--ink-tertiary);
+}
+
 .mono {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--text-mono);
 }
 
 .muted {
-  color: var(--text-2);
+  color: var(--ink-subtle);
 }
 
-/* Pills: the tab and filter chips from Linear's view bar. */
+/* button-secondary; with .active, button-primary; with .danger, a secondary button with a red label. */
 .pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 11px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--panel);
-  color: var(--text-1);
+  gap: var(--space-xs);
+  height: var(--control-height);
+  padding: 0 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--ink);
+  font-size: var(--text-body-sm);
+  font-weight: 500;
+  line-height: 1.2;
   white-space: nowrap;
 }
 
 .pill:hover:not(:disabled) {
-  background: var(--hover);
+  background: var(--surface-3);
 }
 
 .pill.active {
-  background: var(--selected);
-  border-color: #dcdce0;
-  font-weight: 500;
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.pill.active:hover:not(:disabled) {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+}
+
+.pill.active:active:not(:disabled) {
+  background: var(--primary-pressed);
 }
 
 .pill.danger {
@@ -93,23 +313,23 @@ button:disabled {
 }
 
 .card {
-  border: 1px solid var(--panel-border);
-  border-radius: 10px;
-  background: var(--panel);
-  padding: 14px 16px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+  padding: var(--space-md);
   min-width: 0;
 }
 
 .card-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 28px;
-  margin-bottom: 8px;
+  gap: var(--space-xs);
+  min-height: var(--control-height);
+  margin-bottom: var(--space-sm);
 }
 
 .card-title {
-  font-size: 13px;
+  font-size: var(--text-body-sm);
   font-weight: 500;
 }
 
@@ -120,17 +340,17 @@ button:disabled {
 .icon-button {
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--panel);
-  color: var(--text-2);
+  width: var(--control-height);
+  height: var(--control-height);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--ink-subtle);
 }
 
 .icon-button:hover {
-  background: var(--hover);
-  color: var(--text-1);
+  background: var(--surface-3);
+  color: var(--ink);
 }
 
 .spin {
@@ -153,46 +373,155 @@ button:disabled {
   }
 }
 
+/* A toggle. Its buttons share the 8px corners of buttons and list items; the container's 12px is
+   those 8px plus its 4px padding, so the corners run concentric. The selected one lifts onto the surface. */
 .segmented {
   display: inline-flex;
-  padding: 2px;
-  border-radius: 7px;
-  background: var(--band);
-  gap: 2px;
+  gap: var(--space-xxs);
+  padding: var(--space-xxs);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
 }
 
 .segmented button {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  border: 0;
+  gap: var(--space-xs);
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   background: transparent;
-  padding: 2px 9px;
-  border-radius: 5px;
-  color: var(--text-2);
-  font-size: 12px;
+  color: var(--ink-subtle);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.segmented button:hover:not(:disabled):not(.active) {
+  color: var(--ink);
 }
 
 .segmented button.active {
-  background: var(--panel);
-  color: var(--text-1);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  border-color: var(--hairline);
+  background: var(--surface-1);
+  color: var(--ink);
 }
 
-/* Who decided a row in the fill review; open marks the assistant's unconfirmed decision. */
+/* status-badge. Who decided a row in the fill review; open marks the assistant's unconfirmed decision. */
 .tag {
   display: inline-flex;
   align-items: center;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: var(--band);
-  color: var(--text-2);
-  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  color: var(--ink-muted);
+  font-size: var(--text-caption);
+  line-height: 1.4;
   white-space: nowrap;
 }
 
 .tag.open {
   background: var(--warn-band);
   color: var(--warn);
+}
+
+/* Overview figures: one bordered strip, divided by hairlines. The hairline shows through a 1px gap
+   between the cells, so a wrapped row gets its divider too. */
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--hairline);
+}
+
+.count {
+  display: grid;
+  flex: 1 1 120px;
+  align-content: start;
+  gap: var(--space-xxs);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--surface-1);
+}
+
+.count .muted {
+  font-size: var(--text-caption);
+}
+
+.count-value {
+  font-size: var(--text-card-title);
+  letter-spacing: -0.4px;
+  font-weight: 500;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The fill review's comparison: the customer's record above the reference's rows. A shaded row
+   (the customer's, or the chosen candidate) is a band with the 8px corners of list items and buttons;
+   cells keep border-collapse: separate, because rounded corners don't apply to collapsed cells. */
+.compare {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+
+.compare th,
+.compare td {
+  padding: var(--space-xxs) var(--space-xs);
+  text-align: left;
+  vertical-align: top;
+}
+
+.compare th {
+  color: var(--ink-tertiary);
+  font-size: var(--text-caption);
+  font-weight: 500;
+}
+
+.compare td {
+  border-top: 1px solid var(--hairline);
+  overflow-wrap: anywhere;
+}
+
+.compare tr.own td,
+.compare tr.chosen td {
+  border-top-color: transparent;
+}
+
+.compare tr.own td {
+  background: var(--surface-2);
+}
+
+.compare tr.chosen td {
+  background: var(--surface-4);
+}
+
+/* No hairline right under a band: it would cut across the band's rounded corners. */
+.compare tr.own + tr td,
+.compare tr.chosen + tr td {
+  border-top-color: transparent;
+}
+
+.compare tr.own td:first-child,
+.compare tr.chosen td:first-child {
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+}
+
+.compare tr.own td:last-child,
+.compare tr.chosen td:last-child {
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+
+/* Inside the current item the band is the item's own colour; lift the row onto the surface. */
+.current .compare tr.own td {
+  background: var(--surface-1);
+}
+
+.compare .number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }

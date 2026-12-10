@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
-import { ChevronDown, ChevronRight, Pencil, Plus, RefreshCw, Trash2 } from "lucide-vue-next";
+import { Check, ChevronDown, ChevronRight, Pencil, Plus, RefreshCw, Trash2 } from "lucide-vue-next";
+import ReferenceIssueDialog from "../components/ReferenceIssueDialog.vue";
+import ReferenceIssueItem from "../components/ReferenceIssueItem.vue";
 import ReferenceSourceDialog from "../components/ReferenceSourceDialog.vue";
 import {
+  confirmReferenceAssessments,
   errorMessage,
   rebuildReference,
   refreshReference,
@@ -11,7 +14,7 @@ import {
   state,
   theaterSourceTables,
 } from "../store";
-import type { IssueSide, ReferenceIssue, ReferenceIssueKind, ReferenceSource, ReferenceSourceSummary } from "../types";
+import type { ReferenceIssue, ReferenceIssueKind, ReferenceSource, ReferenceSourceSummary } from "../types";
 
 /** Groups longer than this start collapsed. */
 const COLLAPSE_OVER = 20;
@@ -48,6 +51,9 @@ const groups: { kind: ReferenceIssueKind; title: string; explanation: string }[]
 const editing = ref<ReferenceSource | "new" | null>(null);
 const confirming = ref<string | null>(null);
 const filter = ref("");
+/** Which differences the list shows. */
+const show = ref<"open" | "assistant" | "settled">("open");
+const confirmingAll = ref(false);
 const expanded = reactive(new Set<ReferenceIssueKind>());
 
 const reference = computed(() => state.reference);
@@ -61,11 +67,21 @@ function matches(issue: ReferenceIssue, needle: string): boolean {
   );
 }
 
+const waiting = (issue: ReferenceIssue) => issue.assessment?.by === "assistant" && !issue.assessment.confirmed;
+const views = computed(() => {
+  const issues = reference.value.issues;
+  return {
+    open: issues.filter((issue) => !issue.settled),
+    assistant: issues.filter((issue) => !issue.settled && waiting(issue)),
+    settled: issues.filter((issue) => issue.settled),
+  };
+});
+
 const issueGroups = computed(() => {
   const needle = filter.value.trim().toLowerCase();
   return groups
     .map((group) => {
-      const all = reference.value.issues.filter((issue) => issue.kind === group.kind);
+      const all = views.value[show.value].filter((issue) => issue.kind === group.kind);
       const shown = needle ? all.filter((issue) => matches(issue, needle)) : all;
       const collapsed = shown.length > COLLAPSE_OVER && !expanded.has(group.kind);
       return { ...group, total: all.length, shown, collapsed };
@@ -76,10 +92,12 @@ const issueGroups = computed(() => {
 const reimported = (source: ReferenceSourceSummary) =>
   source.tables.flatMap(theaterSourceTables).filter((table) => state.reimportedTables.includes(table.toLowerCase()));
 
-const place = (side: IssueSide) => [side.street, [side.postalCode, side.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
-
-const issueKey = (issue: ReferenceIssue) =>
-  [issue.kind, issue.a.source, issue.a.id, issue.a.ffa, issue.b?.source, issue.b?.id, issue.b?.ffa].join("|");
+async function confirmAll() {
+  confirmingAll.value = false;
+  const error = await confirmReferenceAssessments(null);
+  if (error) state.notice = error;
+  else show.value = "settled";
+}
 
 function toggle(kind: ReferenceIssueKind) {
   if (expanded.has(kind)) expanded.delete(kind);
@@ -236,19 +254,55 @@ onMounted(async () => {
         </div>
         <p class="muted note">
           A number is disputed when the sources give it to different cinemas, one source uses it twice, or one cinema
-          has different numbers. Disputed numbers are never filled in automatically.
+          has different numbers. Disputed numbers are never filled in automatically. To settle a difference, say below
+          which source is right: the other source's row then leaves the reference, and the number is no longer disputed.
+          Run the fills again afterwards.
         </p>
       </section>
 
       <section class="card">
         <div class="card-header">
           <span class="card-title">Differences</span>
-          <span class="muted">{{ reference.issues.length.toLocaleString() }}</span>
           <span class="spacer" />
+          <div v-if="reference.issues.length" class="segmented">
+            <button :class="{ active: show === 'open' }" @click="show = 'open'">
+              Open {{ views.open.length.toLocaleString() }}
+            </button>
+            <button
+              :class="{ active: show === 'assistant' }"
+              title="Differences that Claude assessed and no person confirmed yet"
+              @click="show = 'assistant'"
+            >
+              By the assistant {{ views.assistant.length.toLocaleString() }}
+            </button>
+            <button :class="{ active: show === 'settled' }" @click="show = 'settled'">
+              Settled {{ views.settled.length.toLocaleString() }}
+            </button>
+          </div>
           <input v-if="reference.issues.length" v-model="filter" class="filter" placeholder="Filter by name, town, or number" spellcheck="false" />
         </div>
         <p v-if="!reference.issues.length" class="muted">The sources agree.</p>
-        <p v-else-if="!issueGroups.length" class="muted">Nothing matches the filter.</p>
+        <template v-else-if="show === 'assistant'">
+          <p v-if="!views.assistant.length" class="muted">
+            Nothing waits for you. To let Claude assess the open differences, connect Claude Code and ask it to work
+            through the reference differences of matchduck.
+          </p>
+          <div v-else class="assistant-bar">
+            <p class="muted">
+              Claude's assessments change nothing until you confirm them. Read each note, then confirm it, remove it, or
+              choose another verdict.
+            </p>
+            <template v-if="confirmingAll">
+              <button class="pill active" :disabled="busy" @click="confirmAll">
+                Confirm {{ views.assistant.length.toLocaleString() }}
+              </button>
+              <button class="pill" @click="confirmingAll = false">Cancel</button>
+            </template>
+            <button v-else class="pill" :disabled="busy" @click="confirmingAll = true"><Check :size="13" /> Confirm all</button>
+          </div>
+        </template>
+        <p v-else-if="show === 'settled' && !views.settled.length" class="muted">No difference is settled yet.</p>
+        <p v-if="views[show].length && !issueGroups.length" class="muted">Nothing matches the filter.</p>
 
         <div v-for="group in issueGroups" :key="group.kind" class="group">
           <div class="group-header">
@@ -265,21 +319,7 @@ onMounted(async () => {
           <p class="muted explanation">{{ group.explanation }}</p>
 
           <ul v-if="!group.collapsed" class="issues">
-            <li v-for="issue in group.shown" :key="issueKey(issue)">
-              <div class="sides">
-                <div v-for="side in issue.b ? [issue.a, issue.b] : [issue.a]" :key="`${side.source}|${side.id}`" class="side">
-                  <div class="side-head">
-                    <span class="strong">{{ side.source }}</span>
-                    <span class="mono muted">ID {{ side.id }}</span>
-                    <span class="spacer" />
-                    <span class="mono ffa">{{ side.ffa }}</span>
-                  </div>
-                  <div>{{ side.name || "no name" }}</div>
-                  <div class="muted">{{ place(side) || "no address" }}</div>
-                </div>
-              </div>
-              <p class="detail muted">{{ issue.detail }}</p>
-            </li>
+            <ReferenceIssueItem v-for="issue in group.shown" :key="issue.key" :issue="issue" />
           </ul>
         </div>
       </section>
@@ -290,26 +330,28 @@ onMounted(async () => {
       :source="editing === 'new' ? null : { name: editing.name, tables: editing.tables }"
       @close="editing = null"
     />
+    <ReferenceIssueDialog v-if="state.referenceDetails" />
   </div>
 </template>
 
 <style scoped>
 .reference {
   display: grid;
-  gap: 12px;
+  gap: var(--space-sm);
   max-width: 1100px;
   min-width: 0;
 }
 
 h1 {
-  margin: 0 0 4px;
-  font-size: 18px;
+  margin: 0 0 var(--space-xxs);
+  font-size: var(--text-card-title);
+  letter-spacing: -0.4px;
   font-weight: 500;
 }
 
 h2 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-body-sm);
   font-weight: 500;
 }
 
@@ -318,16 +360,16 @@ p {
 }
 
 .steps {
-  margin: 8px 0 0;
-  padding-left: 20px;
+  margin: var(--space-xs) 0 0;
+  padding-left: var(--space-lg);
 }
 
 .steps li + li {
-  margin-top: 4px;
+  margin-top: var(--space-xxs);
 }
 
 .empty-actions {
-  margin-top: 12px;
+  margin-top: var(--space-sm);
 }
 
 .scroll {
@@ -341,15 +383,15 @@ p {
 
 .list th,
 .list td {
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-xxs) var(--space-xs);
+  border-bottom: 1px solid var(--hairline);
   text-align: left;
   vertical-align: top;
 }
 
 .list th {
-  color: var(--text-2);
-  font-size: 12px;
+  color: var(--ink-subtle);
+  font-size: var(--text-caption);
   font-weight: 500;
 }
 
@@ -369,7 +411,7 @@ p {
 }
 
 .tables .mono {
-  font-size: 11.5px;
+  font-size: var(--text-caption);
 }
 
 .number {
@@ -391,134 +433,86 @@ p {
 }
 
 .notes p {
-  font-size: 12px;
+  font-size: var(--text-caption);
   overflow-wrap: anywhere;
 }
 
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 
-.counts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 8px;
-}
-
-.count {
-  display: grid;
-  align-content: start;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: var(--band);
-}
-
-.count-value {
-  font-size: 18px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
 
 .note {
-  margin-top: 10px;
-  font-size: 12px;
+  margin-top: var(--space-sm);
+  font-size: var(--text-caption);
 }
 
 .filter {
   width: min(260px, 100%);
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  height: var(--control-height);
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
 }
 
 .filter:focus {
   outline: none;
-  border-color: var(--focus);
+  border-color: var(--hairline-strong);
 }
 
 .group {
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--hairline);
 }
 
 .group + .group {
-  margin-top: 10px;
+  margin-top: var(--space-sm);
 }
 
 .group-header {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 
 .toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  margin-left: -4px;
-  padding: 0 4px 0 0;
+  gap: var(--space-xxs);
+  margin-left: calc(-1 * var(--space-xxs));
+  padding: 0 var(--space-xxs) 0 0;
   border: 0;
   background: none;
-  color: var(--text-1);
+  color: var(--ink);
 }
 
 .toggle svg {
-  color: var(--text-2);
+  color: var(--ink-subtle);
 }
 
 .explanation {
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .issues {
   display: grid;
-  margin: 6px 0 0;
+  margin: var(--space-xs) 0 0;
   padding: 0;
   list-style: none;
 }
 
-.issues li {
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.issues li:last-child {
-  border-bottom: 0;
-}
-
-.sides {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 8px;
-}
-
-.side {
-  min-width: 0;
-  padding: 6px 10px;
-  border-radius: var(--radius);
-  background: var(--band);
-  overflow-wrap: anywhere;
-}
-
-.side-head {
+.assistant-bar {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-xs);
 }
 
-.spacer {
-  flex: 1;
-}
-
-.ffa {
-  font-weight: 500;
-}
-
-.detail {
-  margin-top: 4px;
-  font-size: 12px;
+.assistant-bar p {
+  flex: 1 1 320px;
+  font-size: var(--text-caption);
 }
 </style>

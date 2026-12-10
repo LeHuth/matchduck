@@ -15,6 +15,9 @@ import type {
   MatchSpec,
   MatrixOverview,
   QueryResult,
+  IssueVerdict,
+  KnowledgeEntry,
+  ReferenceIssueDetails,
   ReferenceOverview,
   ReferenceSource,
   Relation,
@@ -60,6 +63,16 @@ export const api = {
   setReferenceSource: (source: ReferenceSource) => call<ReferenceOverview>("setReferenceSource", { source }),
   removeReferenceSource: (name: string) => call<ReferenceOverview>("removeReferenceSource", { name }),
   rebuildReference: () => call<ReferenceOverview>("rebuildReference"),
+  knowledge: () => call<KnowledgeEntry[]>("knowledge"),
+  addKnowledge: (topic: string, text: string) => call<KnowledgeEntry[]>("addKnowledge", { topic, text }),
+  removeKnowledge: (id: number) => call<KnowledgeEntry[]>("removeKnowledge", { id }),
+  referenceIssueDetails: (key: string) => call<ReferenceIssueDetails>("referenceIssueDetails", { key }),
+  /** null removes the assessment. */
+  assessReferenceIssue: (key: string, verdict: IssueVerdict | null) =>
+    call<ReferenceOverview>("assessReferenceIssue", { key, assessment: verdict && { verdict } }),
+  /** null confirms all of the assistant's assessments. */
+  confirmReferenceAssessments: (keys: string[] | null) =>
+    call<ReferenceOverview>("confirmReferenceAssessments", { keys }),
   fillOverview: () => call<FillCustomer[]>("fillOverview"),
   runFill: (customer: string, source: TheaterSource) => call<FillCustomer>("runFill", { customer, source }),
   fillRows: (customer: string, status: FillStatus) => call<FillRow[]>("fillRows", { customer, status }),

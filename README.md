@@ -39,6 +39,10 @@ and aim. Rust runs every query, and Vue only shows what Rust returns.
     cinema has different numbers.
   - No number means `0`, `NULL`, an empty text, or `-`, as SHARC writes it, in
     the reference and at the customer alike.
+  - To settle a difference between two cinemas, say which source is right, or
+    that both are. The wrong source's row then leaves the reference, and the
+    number is no longer disputed. Claude can suggest these verdicts; see
+    [Let Claude assess the reference](#let-claude-assess-the-reference).
   - After importing a newer export, reload the source, or click **Reload all**.
   - In SQL and Beekeeper: the view `ffa_reference` has one row per number.
 - **Fill**: compares a customer's theaters with the reference and puts each in
@@ -53,7 +57,10 @@ and aim. Rust runs every query, and Vue only shows what Rust returns.
     cinema at the same address, or the same name at another address, is a
     candidate for the review, never an automatic fill.
   - Only a unique, confident match whose number is undisputed and unused at the
-    customer is filled automatically. Everything else waits in **Review**:
+    customer is filled automatically. A number that isn't 4 or 7 digits long,
+    and a 7-digit number, which belongs to an open-air or drive-in venue, for a
+    theater whose name doesn't say open air, wait for you too. Everything else
+    waits in **Review**:
     accept a candidate, type the number, or click **No number**. On
     **Automatic**, **Reject** takes a fill back; on **No match**, you can type a
     number. **Undo** removes a decision.
@@ -64,9 +71,13 @@ and aim. Rust runs every query, and Vue only shows what Rust returns.
     other theaters with that number or at the same address.
   - Decisions are saved as you make them, in `fill.json`, and survive a new
     dump. Click **Run again** after importing a new dump or changing the
-    reference.
+    reference. When the reference changed after a run, the customer card and
+    the Export card say so.
   - Each run also tests the matcher on the theaters that already have a number
-    and reports how many it would have got wrong.
+    and reports how many it would have set to another number than they have.
+    This also works for a customer whose dump is a reference source: its own
+    rows are no evidence, and they don't make a number count as disputed in
+    this test.
 - **Export** (on the **Fill** page): writes four files into a folder that you
   choose: a T-SQL script that sets the missing numbers, an undo script, a
   report of every theater, and the conflicts with the reference (both `.csv`,
@@ -232,6 +243,29 @@ tools described in [Let Claude do the review](#let-claude-do-the-review).
 - The `query` tool can also change data: whatever Claude Code creates, changes,
   or drops is saved in your database.
 
+## What Claude remembers
+
+Claude Code keeps nothing between sessions, and a sandbox forgets even its
+setup. So everything Claude needs lives in matchduck, in the app data folder:
+
+- **Decisions and assessments**, with their notes, in `fill.json` and
+  `reference.json`. Claude reads earlier ones to decide like cases alike.
+- **Notes**, in `knowledge.json`: what Claude and the users learned about the
+  data, such as a quirk of a source or a rule of yours. Claude adds notes with
+  the `knowledge_add` tool. You read, add, and remove them on the start page
+  under **What Claude knows**. Where your note contradicts the built-in rules,
+  your note wins.
+
+Claude reads all of it through the `briefing` tool: the rules, the notes, and
+the state of the work. The app enforces this. Every tool that changes
+something requires the token that `briefing` returns, and the token changes
+whenever a note is added or removed. A session that hasn't read the current
+briefing can't decide, assess, or add a note.
+
+In a sandbox, connect Claude Code again in every new session with the command
+from **Claude Code** on the start page. The token in it stays the same as long
+as the app data folder does. Back up that folder: it holds all of this.
+
 ## Let Claude do the review
 
 Claude can work through the **Review** and **Differ** tabs of a customer for
@@ -264,6 +298,7 @@ To start:
    name:
 
    ```
+   Call the briefing tool of matchduck first and follow its rules and notes.
    Work through the fill review of the customer CUSTOMER in matchduck, using the
    fill tools. Call fill_customers first. Then read the review rows with
    fill_rows in batches of 20 and decide each one with fill_decide: accept a
@@ -273,7 +308,8 @@ To start:
    every decision a one-sentence note on what convinced you. Never change the
    matchduck_fill tables with the query tool. When you are done, summarize how
    many rows you accepted, left without a number, assessed, and left open, and
-   list the rows you were least sure about.
+   list the rows you were least sure about. Save what the next session should
+   know with knowledge_add.
    ```
 
 To check what Claude decided:
@@ -290,11 +326,68 @@ To check what Claude decided:
 Until you confirm them, the Export card warns about the numbers that the
 assistant accepted, and the script and the report mark them.
 
+## Let Claude assess the reference
+
+Claude can go through the differences between two cinemas on the **Reference**
+page and suggest which source is right. Its assessment changes nothing: the
+number stays disputed until you confirm it.
+
+For each difference, Claude reads the full rows of both sides in every table of
+their source, such as SHARC's hall sheet, who else has the numbers, and the
+rows that have the same cinema under another number. Then it records one of:
+
+- **One side is right**: the other source's row is wrong.
+- **Both right**: neither row is wrong. The two are one cinema under two names
+  or addresses, or two cinemas that only look alike.
+- **Unclear**: the data doesn't decide it, and someone checks with the FFA.
+
+To start:
+
+1. Connect Claude Code as described in
+   [Connect Claude Code](#connect-claude-code).
+1. In a terminal, start `claude` and paste this prompt:
+
+   ```
+   Call the briefing tool of matchduck first and follow its rules and notes.
+   Work through the reference differences in matchduck. Read them with
+   reference_issues in batches of 20. For each one, call reference_details,
+   then record your assessment with reference_assess: aRight or bRight only
+   when the data shows which row is wrong, bothRight when neither is, and
+   unclear when you can't tell. Give every assessment a one-sentence note that
+   names the fact that decided it. When you are done, summarize how many you
+   assessed each way and list the ones you were least sure about. Save what the
+   next session should know with knowledge_add.
+   ```
+
+To check what Claude suggested:
+
+1. On the **Reference** page, under **Differences**, choose **By the
+   assistant**. Each difference shows Claude's verdict and note, and marks the
+   row it finds wrong.
+1. For each one, click **Confirm** to settle it, the arrow to remove the
+   assessment, or another verdict to decide it yourself. **Details** shows what
+   Claude read.
+1. When you agree with all of them, click **Confirm all**.
+1. On the **Fill** page, click **Run again** for each customer.
+
+What a settled difference does:
+
+- The wrong row moves out of the reference, so the fill no longer offers it as
+  a candidate. Every other difference that the row was part of is settled too.
+- The difference moves to **Settled**. Remove the assessment there to open it
+  again; the row comes back.
+- The assessment stays in `reference.json` and applies again after every
+  reload, as long as the source still has that number for that cinema.
+- In SQL and Beekeeper: the rows that were left out are in
+  `matchduck_reference_ignored`, the settled differences in
+  `matchduck_reference_settled`.
+
 ## Storage
 
 The app data folder (`~/.local/share/dev.matchduck.app/`) holds the database
 `matchduck.duckdb`, `settings.json`, `relations.json`, `reference.json` (the
-reference sources), `fill.json` (the fill customers, their decisions, and
+reference sources and the assessments of their differences), `knowledge.json`
+(the notes for Claude), `fill.json` (the fill customers, their decisions, and
 their assessments), and
 the MCP token. Imported tables stay in the database until you import the file
 again or drop the table with SQL. The JSON files survive deleting the database

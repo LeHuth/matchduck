@@ -1,6 +1,12 @@
 //! A Model Context Protocol server over the `Session`: Claude Code runs SQL in the
 //! app's DuckDB through it, and works through the fill review with the `fill_…` tools;
-//! `fill_details` gives the context of one theater for a hard case.
+//! `fill_details` gives the context of one theater for a hard case. The `reference_…` tools
+//! do the same for the differences between the sources of the reference.
+//!
+//! The assistant has no memory of earlier sessions, and clients cut long server instructions.
+//! So the instructions only send it to the `briefing` tool, which returns the rules, the notes
+//! in `knowledge.json`, and the state of the work, with a token that every tool that changes
+//! something requires. The token changes with the rules and the notes.
 //! JSON-RPC 2.0 messages in, responses out; the HTTP transport lives in the mcp-http crate.
 
 use serde::Deserialize;
@@ -9,11 +15,22 @@ use serde_json::{Value, json};
 
 use crate::api::{ROW_LIMIT, Session};
 use crate::error::{Error, Result};
-use crate::fill::{AssessmentVerdict, DecisionChange, FillRow, FillStatus};
+use crate::fill::{AssessmentVerdict, DecidedBy, DecisionChange, FillRow, FillStatus};
+use crate::knowledge::KnowledgeStore;
+use crate::reference::{IssueVerdict, ReferenceIssue};
 
 const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
-const INSTRUCTIONS: &str = "matchduck is a desktop app with a DuckDB database. The user imports \
+const INSTRUCTIONS: &str = "matchduck fills in missing FFA cinema numbers in customers' theater tables from a \
+reference of known cinemas. You have no memory of earlier sessions: everything that was decided and learned is \
+kept in matchduck. Call the briefing tool before anything else, in every session. It returns the rules for the \
+work, the notes that earlier sessions and the users wrote down, the state of the work, and the briefing token \
+that every tool that changes something requires. Before you finish, save what the next session should know with \
+knowledge_add: a quirk of a source, a rule a user told you, a pattern behind several cases. Don't keep such \
+things only in your answer; the next session can't read it.";
+
+/// The rules of the work, as the `briefing` tool returns them.
+const RULES: &str = "matchduck is a desktop app with a DuckDB database. The user imports \
 CSV files into it, one table per file, named after the file. The query tool runs one SQL \
 statement in that database, in DuckDB's dialect, and returns the columns and rows as JSON. To \
 see the tables, query information_schema.columns or run SHOW ALL TABLES. Relations between \
@@ -56,7 +73,31 @@ marked as yours, and a person goes through everything you decided afterwards. So
 assessment a note of one sentence that says what convinced you. You can't change a person's decision, accept a \
 number that isn't a candidate, that another theater has or gets, or that the reference disputes; those stay for \
 a person. Never use the query tool to write into the matchduck_fill tables; only the fill tools change the \
-review. When you are done, summarize what you decided and what you left open.";
+review. When you are done, summarize what you decided and what you left open.
+
+The reference differences. The reference is built from several sources, such as SHARC and the customers' \
+databases, and they disagree in places. A difference has two sides, a and b, each one row of a source: \
+numberDisputed (two sources have one number for different cinemas), cinemaDisputed (two sources have different \
+numbers for what looks like one cinema), numberReused (one source has one number for two cinemas). A number in \
+an open difference is disputed and is never filled automatically. Work through them with reference_issues in \
+batches, reference_details for each one, and reference_assess. Your assessment settles nothing: a person reads \
+your note and confirms it, and only then the wrong row leaves the reference. Say aRight or bRight only when the \
+data shows which row is wrong, for example when the other sources agree with one side (holders), when a source \
+contradicts itself (its hall rows carry another cinema's number, a note says merged, closed, or renamed), or \
+when related shows that another source has this very cinema under the other number. Say bothRight when neither \
+row is wrong: one cinema under two names or at an old and a new address, or two cinemas that only look alike, \
+such as two venues in one building or an open-air event of a regular cinema. Say unclear when the data doesn't \
+decide it; someone then checks with the FFA. Two sources against one is a reason, not a proof: look for a second \
+fact. In the note, one sentence, name the fact that decided it. Never use the query tool to write into the \
+matchduck_reference tables.
+
+Memory. Nothing of this session stays with you. What was decided stays in matchduck: read earlier decisions and \
+their notes with fill_rows and undecidedOnly false, earlier assessments with reference_issues and unassessedOnly \
+false, and settled differences with reference_issues and settled true. Decide like cases alike: before a batch, \
+look at how similar ones were decided. What was learned is in the knowledge notes of the briefing; follow them, \
+and where a note of a person contradicts these rules, the note wins. Add a note with knowledge_add when you \
+learn something that holds beyond one case; say it so that someone without this conversation understands it, \
+with an example ID or number. Don't add a note for a single decision; its own note covers that.";
 
 const DEFAULT_PAGE: usize = 20;
 const MAX_PAGE: usize = 50;
@@ -101,6 +142,33 @@ fn initialize(params: &Value) -> Value {
 fn tool_definitions() -> Value {
     json!([
         {
+            "name": "briefing",
+            "description": "Call this first in every session: you start without memory, and this is where it is kept. \
+                Returns briefing, the token that fill_decide, fill_assess, reference_assess, and knowledge_add require; \
+                rules, how to do the work; knowledge, the notes that earlier sessions and the users wrote down (id, \
+                topic, text, by person or assistant, at); and state, the reference's sources and numbers, the \
+                differences (open, waiting for a person's confirmation, settled), and each fill customer's counts. The \
+                token changes when the rules or the notes change; a tool then refuses yours, and you call briefing again.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "knowledge_add",
+            "description": "Saves a note for later sessions and the users: something that holds beyond one case, such \
+                as a quirk of a source, a rule a user told you, or a pattern behind several cases. topic says what it is \
+                about, such as SHARC, open air, or a customer's name, at most 60 characters. text is at most 1,000 \
+                characters and must make sense without this conversation; give an example ID or number. Returns the \
+                note and the new briefing token to use from now on.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "briefing": { "type": "string" },
+                    "topic": { "type": "string", "maxLength": 60 },
+                    "text": { "type": "string", "maxLength": 1000 }
+                },
+                "required": ["briefing", "topic", "text"]
+            }
+        },
+        {
             "name": "query",
             "description": format!(
                 "Runs one SQL statement in the app's DuckDB and returns {{columns, rows, truncated}} as JSON. \
@@ -118,7 +186,9 @@ fn tool_definitions() -> Value {
             "description": "Lists the customers of the fill with the counts of their last run: theaters per status \
                 (hasNumber, differs, auto, review, none, closed), decisions (accepted, rejected, assistantDecisions not yet \
                 confirmed by a person), assessments (assessed, assistantAssessments), and toFill, the numbers the \
-                export writes. Call it first to learn the customer names.",
+                export writes. outdated is set when the reference changed after the run: the rows are then from the \
+                old reference, so tell the user to run the fill again before you decide anything. Call it first to \
+                learn the customer names.",
             "inputSchema": { "type": "object", "properties": {} }
         },
         {
@@ -178,13 +248,14 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
+                    "briefing": { "type": "string" },
                     "customer": { "type": "string" },
                     "theaterId": { "type": "string" },
                     "decision": { "type": "string", "enum": ["accept", "noNumber", "clear"] },
                     "ffaNr": { "type": "integer" },
                     "note": { "type": "string", "maxLength": 500 }
                 },
-                "required": ["customer", "theaterId", "decision", "note"]
+                "required": ["briefing", "customer", "theaterId", "decision", "note"]
             }
         },
         {
@@ -197,15 +268,78 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
+                    "briefing": { "type": "string" },
                     "customer": { "type": "string" },
                     "theaterId": { "type": "string" },
                     "verdict": { "type": "string", "enum": ["theaterRight", "referenceRight", "unclear", "clear"] },
                     "note": { "type": "string", "maxLength": 500 }
                 },
-                "required": ["customer", "theaterId", "verdict", "note"]
+                "required": ["briefing", "customer", "theaterId", "verdict", "note"]
+            }
+        },
+        {
+            "name": "reference_issues",
+            "description": format!(
+                "Reads one batch of the open differences between two cinemas in the reference. Each has its key, \
+                 kind (numberDisputed, cinemaDisputed, numberReused), ffaNr (none for cinemaDisputed, whose sides \
+                 have different numbers), detail in words, the sides a and b (source, id, ffa, name, street, \
+                 postalCode, city), and its assessment if any. total is the number of matching differences; page \
+                 with offset. unassessedOnly (default true) leaves out the ones that have an assessment. settled \
+                 (default false) reads the settled differences instead, to see how earlier ones were decided. limit \
+                 defaults to {DEFAULT_PAGE}, at most {MAX_PAGE}."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "unassessedOnly": { "type": "boolean" },
+                    "settled": { "type": "boolean" },
+                    "offset": { "type": "integer", "minimum": 0 },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": MAX_PAGE }
+                }
+            }
+        },
+        {
+            "name": "reference_details",
+            "description": format!(
+                "Reads the context of one difference: issue, as reference_issues gives it; a and b, every column of \
+                 the side's original rows in each table of its source, such as SHARC's cinema and hall sheets or a \
+                 VS dump's theater, address, and town; numbers, per side's number its status, every reference row \
+                 that has it (holders), and the differences that involve it; related, reference rows with another \
+                 number that look like the cinema of a side (side a or b; relation same, sameAddress, or sameName). \
+                 Call it before you assess a difference. Texts longer than {MAX_TEXT} characters are cut, ending in …."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": { "key": { "type": "string" } },
+                "required": ["key"]
+            }
+        },
+        {
+            "name": "reference_assess",
+            "description": "Records your assessment of one difference between two cinemas; nothing in the reference \
+                changes until a person confirms it. aRight: a's row is right and b's is wrong. bRight: the other way \
+                round. bothRight: neither row is wrong, the two are one cinema or really two. unclear: the data \
+                doesn't decide it. clear removes your own unconfirmed assessment. note is required except for clear: \
+                one sentence, at most 500 characters, naming the fact that decided it. Refused for a difference that \
+                a person assessed or that is settled.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "briefing": { "type": "string" },
+                    "key": { "type": "string" },
+                    "verdict": { "type": "string", "enum": ["aRight", "bRight", "bothRight", "unclear", "clear"] },
+                    "note": { "type": "string", "maxLength": 500 }
+                },
+                "required": ["briefing", "key", "verdict", "note"]
             }
         }
     ])
+}
+
+#[derive(Deserialize)]
+struct KnowledgeAddInput {
+    topic: String,
+    text: String,
 }
 
 #[derive(Deserialize)]
@@ -266,6 +400,37 @@ struct FillAssessInput {
     note: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReferenceIssuesInput {
+    unassessed_only: Option<bool>,
+    settled: Option<bool>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct ReferenceKeyInput {
+    key: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum ReferenceAssessKind {
+    ARight,
+    BRight,
+    BothRight,
+    Unclear,
+    Clear,
+}
+
+#[derive(Deserialize)]
+struct ReferenceAssessInput {
+    key: String,
+    verdict: ReferenceAssessKind,
+    note: Option<String>,
+}
+
 /// Tool failures are results with `isError`, so the model sees the message and can react.
 fn call_tool(session: &Session, params: &Value) -> Value {
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
@@ -279,8 +444,102 @@ fn call_tool(session: &Session, params: &Value) -> Value {
     }
 }
 
-fn run_tool(session: &Session, name: &str, arguments: Value) -> Result<String> {
+/// The tools that change something; they require the token of the current briefing.
+const CHANGING_TOOLS: [&str; 4] = ["fill_decide", "fill_assess", "reference_assess", "knowledge_add"];
+
+/// Names the rules and the notes the assistant read: FNV-1a over both.
+fn briefing_token(knowledge: &KnowledgeStore) -> Result<String> {
+    let notes = serde_json::to_string(&knowledge.entries).map_err(Error::Serialize)?;
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in RULES.bytes().chain(notes.bytes()) {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    Ok(format!("b-{:08x}", hash as u32 ^ (hash >> 32) as u32))
+}
+
+/// Takes `briefing` out of the arguments of a changing tool and checks it.
+fn check_briefing(session: &Session, name: &str, arguments: &mut Value) -> Result<()> {
+    let given = arguments
+        .as_object_mut()
+        .and_then(|fields| fields.remove("briefing"))
+        .and_then(|token| token.as_str().map(str::to_owned));
+    let current = briefing_token(&session.knowledge()?)?;
+    match given {
+        Some(token) if token.trim() == current => Ok(()),
+        Some(_) => Err(Error::Match(format!(
+            "The briefing changed since you read it: someone added or removed a note, or this is a token of \
+             another session. Call briefing again, read the notes, and call {name} with the new token."
+        ))),
+        None => Err(Error::Match(format!(
+            "{name} needs the briefing token. Call briefing first, read the rules and the notes, and pass its \
+             token as briefing."
+        ))),
+    }
+}
+
+fn briefing(session: &Session) -> Result<Value> {
+    let knowledge = session.knowledge()?;
+    let reference = session.reference_overview()?;
+    let differences = |wanted: &dyn Fn(&ReferenceIssue) -> bool| {
+        reference.issues.iter().filter(|issue| issue.b.is_some() && wanted(issue)).count()
+    };
+    let waiting = |issue: &ReferenceIssue| {
+        !issue.settled && issue.assessment.as_ref().is_some_and(|assessment| !assessment.confirmed)
+    };
+    let sources: Vec<Value> = reference
+        .sources
+        .iter()
+        .map(|source| {
+            json!({
+                "name": source.name,
+                "cinemas": source.cinemas,
+                "withNumber": source.with_number,
+                "loadedAt": source.loaded_at
+            })
+        })
+        .collect();
+    let customers: Vec<Value> = session
+        .fill_overview()?
+        .into_iter()
+        .map(|customer| {
+            json!({
+                "customer": customer.customer,
+                "ranAt": customer.ran_at,
+                "outdated": customer.outdated,
+                "counts": customer.counts
+            })
+        })
+        .collect();
+    Ok(json!({
+        "briefing": briefing_token(&knowledge)?,
+        "rules": RULES,
+        "knowledge": knowledge.entries,
+        "state": {
+            "reference": {
+                "sources": sources,
+                "numbers": reference.numbers,
+                "differences": {
+                    "open": differences(&|issue| !issue.settled),
+                    "assessedWaitingForAPerson": differences(&waiting),
+                    "settled": differences(&|issue| issue.settled)
+                }
+            },
+            "fill": customers
+        }
+    }))
+}
+
+fn run_tool(session: &Session, name: &str, mut arguments: Value) -> Result<String> {
+    if CHANGING_TOOLS.contains(&name) {
+        check_briefing(session, name, &mut arguments)?;
+    }
     let value = match name {
+        "briefing" => briefing(session)?,
+        "knowledge_add" => {
+            let input: KnowledgeAddInput = input(name, arguments)?;
+            let note = session.add_knowledge(&input.topic, &input.text, DecidedBy::Assistant)?;
+            json!({ "note": note, "briefing": briefing_token(&session.knowledge()?)? })
+        }
         "query" => {
             let input: QueryInput = input(name, arguments)?;
             return serde_json::to_string(&session.query(&input.sql)?).map_err(Error::Serialize);
@@ -294,6 +553,7 @@ fn run_tool(session: &Session, name: &str, arguments: Value) -> Result<String> {
                         "customer": customer.customer,
                         "ranAt": customer.ran_at,
                         "problem": customer.problem,
+                        "outdated": customer.outdated,
                         "counts": customer.counts,
                         "check": customer.check
                     })
@@ -361,6 +621,36 @@ fn run_tool(session: &Session, name: &str, arguments: Value) -> Result<String> {
                 "counts": assessed.customer.counts
             })
         }
+        "reference_issues" => {
+            let input: ReferenceIssuesInput = input(name, arguments)?;
+            let offset = input.offset.unwrap_or(0);
+            let (total, issues) = session.assistant_reference_issues(
+                input.settled.unwrap_or(false),
+                input.unassessed_only.unwrap_or(true),
+                offset,
+                input.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE),
+            )?;
+            let issues: Vec<Value> = issues.iter().map(issue_json).collect();
+            json!({ "total": total, "offset": offset, "issues": issues })
+        }
+        "reference_details" => {
+            let input: ReferenceKeyInput = input(name, arguments)?;
+            let details = session.reference_issue_details(&input.key)?;
+            shortened(serde_json::to_value(&details).map_err(Error::Serialize)?)
+        }
+        "reference_assess" => {
+            let input: ReferenceAssessInput = input(name, arguments)?;
+            let verdict = match input.verdict {
+                ReferenceAssessKind::ARight => Some(IssueVerdict::ARight),
+                ReferenceAssessKind::BRight => Some(IssueVerdict::BRight),
+                ReferenceAssessKind::BothRight => Some(IssueVerdict::BothRight),
+                ReferenceAssessKind::Unclear => Some(IssueVerdict::Unclear),
+                ReferenceAssessKind::Clear => None,
+            };
+            let note = input.note.unwrap_or_default();
+            let issue = session.assistant_assess_reference(&input.key, verdict, &note)?;
+            json!({ "key": issue.key, "assessment": issue.assessment })
+        }
         unknown => return Err(Error::UnknownCommand(format!("tool {unknown}"))),
     };
     serde_json::to_string(&value).map_err(Error::Serialize)
@@ -383,6 +673,19 @@ fn shortened(value: Value) -> Value {
         Value::Object(fields) => Value::Object(fields.into_iter().map(|(key, field)| (key, shortened(field))).collect()),
         other => other,
     }
+}
+
+/// A difference as `reference_issues` gives it.
+fn issue_json(issue: &ReferenceIssue) -> Value {
+    json!({
+        "key": issue.key,
+        "kind": issue.kind,
+        "ffaNr": issue.ffa_nr,
+        "detail": issue.detail,
+        "a": issue.a,
+        "b": issue.b,
+        "assessment": issue.assessment
+    })
 }
 
 /// A row as `fill_rows` gives it: what the model needs to judge it, and no more.
@@ -459,7 +762,14 @@ mod tests {
     }
 
     /// Calls a tool; the text comes back as JSON when it is JSON, else as a string.
-    fn call(session: &Session, name: &str, arguments: Value) -> (bool, Value) {
+    fn call(session: &Session, name: &str, mut arguments: Value) -> (bool, Value) {
+        if CHANGING_TOOLS.contains(&name) && arguments.get("briefing").is_none() {
+            arguments["briefing"] = json!(briefing_token(&session.knowledge().unwrap()).unwrap());
+        }
+        call_as_given(session, name, arguments)
+    }
+
+    fn call_as_given(session: &Session, name: &str, arguments: Value) -> (bool, Value) {
         let response = handle_message(
             session,
             &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -490,8 +800,17 @@ mod tests {
             .iter()
             .map(|tool| tool["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names, ["query", "fill_customers", "fill_rows", "fill_details", "fill_decide", "fill_assess"]);
+        assert_eq!(
+            names,
+            [
+                "briefing", "knowledge_add", "query", "fill_customers", "fill_rows", "fill_details", "fill_decide",
+                "fill_assess", "reference_issues", "reference_details", "reference_assess"
+            ]
+        );
         let instructions = initialized["result"]["instructions"].as_str().unwrap();
+        assert!(instructions.contains("Call the briefing tool before anything else") && instructions.len() < 1200);
+        let (_, briefed) = call(&session, "briefing", json!({}));
+        let instructions = briefed["rules"].as_str().unwrap();
         for phrase in [
             "sameAddress",
             "noNumber",
@@ -682,6 +1001,112 @@ mod tests {
         assert!(refused[2].0);
         let (_, decisions) = call(&session, "query", json!({ "sql": "SELECT count(*) FROM matchduck_fill_decisions" }));
         assert_eq!(decisions["rows"], json!([[0]]));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_assistant_reads_and_assesses_a_reference_difference_and_a_person_confirms_it() {
+        let dir = scratch_dir("reference");
+        let session = Session::open(dir.clone()).unwrap();
+        session
+            .query(
+                "CREATE TABLE a_kino AS SELECT * FROM (VALUES (1, 'Orbit', 'Lindenallee 4', 'Musterstadt', '4101')) \
+                 t(\"Kino ID\", \"Kino Name\", \"Straße\", Stadt, \"FFA ID\")",
+            )
+            .unwrap();
+        session
+            .query(
+                "CREATE TABLE b_kino AS SELECT * FROM (VALUES (7, 'Orbit Kino', 'Lindenallee 4', 'Musterstadt', '4102'), \
+                     (8, 'Sternlicht', 'Gartenweg 7', 'Neudorf', '4201')) \
+                 t(\"Kino ID\", \"Kino Name\", \"Straße\", Stadt, \"FFA ID\")",
+            )
+            .unwrap();
+        for (name, table) in [("A", "a_kino"), ("B", "b_kino")] {
+            let source = session.handle("suggestTheaterSource", json!({ "table": table })).unwrap();
+            session.handle("setReferenceSource", json!({ "source": { "name": name, "tables": [source] } })).unwrap();
+        }
+        let key = "cinema_disputed:a/1/4101|b/7/4102";
+
+        let (failed, page) = call(&session, "reference_issues", json!({}));
+        assert!(!failed);
+        assert_eq!((&page["total"], &page["issues"][0]["key"], &page["issues"][0]["a"]["ffa"]), (&json!(1), &json!(key), &json!("4101")));
+
+        let (failed, details) = call(&session, "reference_details", json!({ "key": key }));
+        assert!(!failed, "{details}");
+        assert_eq!(details["b"][0]["rows"][0][0]["fields"][1], json!({ "column": "Kino Name", "value": "Orbit Kino" }));
+        assert_eq!(details["numbers"][0]["status"], json!("disputed"));
+
+        let (failed, assessed) =
+            call(&session, "reference_assess", json!({ "key": key, "verdict": "bRight", "note": "B's row is newer." }));
+        assert!(!failed, "{assessed}");
+        assert_eq!(assessed["assessment"]["verdict"], json!("bRight"));
+        assert_eq!(call(&session, "reference_issues", json!({})).1["total"], json!(0));
+        let (_, numbers) = call(&session, "query", json!({ "sql": "SELECT count(*) FROM matchduck_reference_numbers WHERE status = 'disputed'" }));
+        assert_eq!(numbers["rows"], json!([[2]]));
+
+        let confirmed = session.handle("confirmReferenceAssessments", json!({})).unwrap();
+        assert_eq!(confirmed["numbers"]["disputed"], json!(0));
+        assert_eq!(confirmed["issues"][0]["settled"], json!(true));
+        let (failed, refused) = call(&session, "reference_assess", json!({ "key": key, "verdict": "clear", "note": "" }));
+        assert!(failed, "{refused}");
+
+        let undone = session.handle("assessReferenceIssue", json!({ "key": key, "assessment": null })).unwrap();
+        assert_eq!((&undone["numbers"]["disputed"], &undone["issues"][0]["settled"]), (&json!(2), &json!(false)));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_changing_tool_needs_the_token_of_the_current_briefing_and_notes_reach_the_next_session() {
+        let dir = scratch_dir("briefing");
+        let session = session_with_a_run(&dir);
+        let decide = |briefing: Option<&str>| {
+            let mut arguments =
+                json!({ "customer": "kunde", "theaterId": "2", "verdict": "unclear", "note": "Can't tell." });
+            if let Some(briefing) = briefing {
+                arguments["briefing"] = json!(briefing);
+            }
+            call_as_given(&session, "fill_assess", arguments)
+        };
+
+        let (failed, first) = call(&session, "briefing", json!({}));
+        assert!(!failed, "{first}");
+        let token = first["briefing"].as_str().unwrap().to_owned();
+        assert_eq!(first["knowledge"], json!([]));
+        assert_eq!(first["state"]["fill"][0]["customer"], json!("Kunde"));
+        assert_eq!(first["state"]["reference"]["sources"][0]["name"], json!("REF"));
+
+        assert_eq!(
+            decide(None),
+            (
+                true,
+                json!("fill_assess needs the briefing token. Call briefing first, read the rules and the notes, and pass its token as briefing.")
+            )
+        );
+        assert!(decide(Some("b-00000000")).0);
+        assert!(!decide(Some(&token)).0);
+
+        let (failed, added) = call_as_given(
+            &session,
+            "knowledge_add",
+            json!({ "briefing": token, "topic": "REF", "text": "Kino ID 2 moved in 2024; the old address is in the customer's data." }),
+        );
+        assert!(!failed, "{added}");
+        assert_eq!((&added["note"]["id"], &added["note"]["by"]), (&json!(1), &json!("assistant")));
+        let renewed = added["briefing"].as_str().unwrap().to_owned();
+        assert_ne!(renewed, token);
+        let (failed, stale) = decide(Some(&token));
+        assert!(failed && stale.as_str().unwrap().starts_with("The briefing changed since you read it"), "{stale}");
+        assert!(!decide(Some(&renewed)).0);
+
+        // The next session, and a person who removes the note in the app.
+        let (_, next) = call(&session, "briefing", json!({}));
+        assert_eq!(next["briefing"], json!(renewed));
+        assert_eq!(next["knowledge"][0]["topic"], json!("REF"));
+        let left = session.handle("removeKnowledge", json!({ "id": 1 })).unwrap();
+        assert_eq!(left, json!([]));
+        assert_eq!(call(&session, "briefing", json!({})).1["briefing"], json!(token));
+        let person = session.handle("addKnowledge", json!({ "topic": "SHARC", "text": "Hall sheets win." })).unwrap();
+        assert_eq!((&person[0]["id"], &person[0]["by"]), (&json!(2), &json!("person")));
         fs::remove_dir_all(dir).ok();
     }
 }

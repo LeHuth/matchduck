@@ -36,22 +36,22 @@ function display(value: unknown): string {
 .grid-wrap {
   max-height: 60vh;
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
 }
 
 .grid {
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--text-caption);
   white-space: nowrap;
 }
 
 th,
 td {
   max-width: 320px;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border);
-  border-right: 1px solid var(--border);
+  padding: var(--space-xxs) var(--space-xs);
+  border-bottom: 1px solid var(--hairline);
+  border-right: 1px solid var(--hairline);
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: left;
@@ -61,13 +61,13 @@ th {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--band);
-  color: var(--text-2);
+  background: var(--surface-2);
+  color: var(--ink-subtle);
   font-weight: 500;
 }
 
 .row-number {
-  color: var(--text-3);
+  color: var(--ink-tertiary);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -78,7 +78,7 @@ th.row-number {
 }
 
 .empty {
-  color: var(--text-3);
-  font-size: 11px;
+  color: var(--ink-tertiary);
+  font-size: var(--text-caption);
 }
 </style>

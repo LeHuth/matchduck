@@ -143,6 +143,16 @@ export type TheaterSource =
   | { kind: "flat"; table: string; columns: FlatColumns }
   | { kind: "vs"; theater: string; address: string; city: string };
 
+/** A note for the assistant, which keeps no memory between sessions. */
+export interface KnowledgeEntry {
+  id: number;
+  topic: string;
+  text: string;
+  by: DecidedBy;
+  /** UTC, minutes. */
+  at: string;
+}
+
 export interface ReferenceSource {
   name: string;
   tables: TheaterSource[];
@@ -170,7 +180,20 @@ export interface IssueSide {
   ffa: string;
 }
 
+/** aRight: a's row is right and b's wrong; bothRight: neither row is wrong. */
+export type IssueVerdict = "aRight" | "bRight" | "bothRight" | "unclear";
+
+/** A person's settles the difference; the assistant's changes nothing until a person confirms it. */
+export interface IssueAssessment {
+  verdict: IssueVerdict;
+  note: string | null;
+  by: DecidedBy;
+  confirmed: boolean;
+}
+
 export interface ReferenceIssue {
+  /** Names the difference in the commands. */
+  key: string;
   kind: ReferenceIssueKind;
   /** Null for invalidNumber and cinemaDisputed. */
   ffaNr: number | null;
@@ -178,6 +201,20 @@ export interface ReferenceIssue {
   a: IssueSide;
   /** Null for invalidNumber and unusualNumber. */
   b: IssueSide | null;
+  /** A confirmed assessment settled it: its own, or one that found a side's row wrong. */
+  settled: boolean;
+  assessment: IssueAssessment | null;
+}
+
+/** What helps to assess one difference. */
+export interface ReferenceIssueDetails {
+  issue: ReferenceIssue;
+  /** The side's rows, per table of its source that has the cinema. */
+  a: DetailSourceRows[];
+  b: DetailSourceRows[];
+  numbers: DetailNumber[];
+  /** Reference rows with another number that look like the cinema of a side. */
+  related: (IssueSide & { side: "a" | "b"; relation: "same" | "sameAddress" | "sameName" })[];
 }
 
 export interface ReferenceOverview {
@@ -247,6 +284,8 @@ export interface FillCustomer {
   ranAt: string | null;
   /** Set when the customer's tables are missing; the counts are then from the last run. */
   problem: string | null;
+  /** Set when the reference changed since the last run. */
+  outdated: string | null;
   counts: FillCounts;
   check: FillCheck;
 }
@@ -284,6 +323,8 @@ export interface FillRow {
   decision: FillRowDecision | null;
   assessment: FillAssessment | null;
   candidates: FillCandidate[];
+  /** For a differs theater: the reference rows that have its own number, outside the customer's own table. */
+  referenceHolders: IssueSide[];
 }
 
 /** One table's part of a source row: column and value, NULL, empty text, and binary values left out. */
@@ -370,4 +411,19 @@ export interface ExportResult {
   rejected: number;
   noMatch: number;
   closed: number;
+}
+
+/** One choice of a SelectMenu. `hint` is shown dimmed after the label, `title` on hover. */
+export interface SelectOption {
+  value: string;
+  label: string;
+  hint?: string;
+  title?: string;
+  disabled?: boolean;
+}
+
+/** A headed section of a SelectMenu's list. */
+export interface SelectGroup {
+  label: string;
+  options: SelectOption[];
 }

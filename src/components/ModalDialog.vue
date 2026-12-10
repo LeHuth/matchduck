@@ -37,15 +37,15 @@ onBeforeUnmount(() => document.removeEventListener("keydown", closeOnEscape));
   z-index: 5;
   display: grid;
   place-items: center;
-  padding: 24px;
-  background: rgba(245, 245, 246, 0.72);
+  padding: var(--space-lg);
+  background: var(--overlay);
 }
 
 .dialog {
   width: min(560px, 100%);
   max-height: 100%;
   overflow: auto;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 12px 32px rgb(8 9 10 / 12%);
 }
 
 .dialog.wide {
@@ -70,7 +70,7 @@ onBeforeUnmount(() => document.removeEventListener("keydown", closeOnEscape));
 .footer {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 14px;
+  gap: var(--space-xs);
+  margin-top: var(--space-md);
 }
 </style>

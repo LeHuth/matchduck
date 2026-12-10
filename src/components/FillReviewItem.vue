@@ -152,9 +152,9 @@ function accept(ffaNr: number) {
 <style scoped>
 .review-item {
   display: grid;
-  gap: 6px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
+  gap: var(--space-xs);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--hairline);
 }
 
 .review-item:last-child {
@@ -162,15 +162,18 @@ function accept(ffaNr: number) {
 }
 
 .review-item.current {
-  background: var(--band);
+  /* The band reaches 8px past the item, so its rounded corners don't clip the text. */
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: 0 0 0 var(--space-xs) var(--surface-2);
 }
 
 .item-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  min-height: 28px;
+  gap: var(--space-xs);
+  min-height: var(--control-height);
 }
 
 .spacer {
@@ -186,8 +189,8 @@ function accept(ffaNr: number) {
 }
 
 .assistant-note {
-  padding: 4px 10px;
-  border-left: 2px solid var(--border);
+  padding: var(--space-xxs) var(--space-sm);
+  border-left: 2px solid var(--hairline);
   overflow-wrap: anywhere;
 }
 
@@ -196,15 +199,10 @@ p {
 }
 
 .reason {
-  font-size: 12px;
+  font-size: var(--text-caption);
   overflow-wrap: anywhere;
 }
 
-.compare {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
-}
 
 .col-who {
   width: 112px;
@@ -230,37 +228,11 @@ p {
   display: none;
 }
 
-.compare th,
-.compare td {
-  padding: 4px 8px;
-  text-align: left;
-  vertical-align: top;
-}
 
-.compare th {
-  color: var(--text-3);
-  font-size: 11.5px;
-  font-weight: 500;
-}
 
-.compare td {
-  border-top: 1px solid var(--border);
-  overflow-wrap: anywhere;
-}
 
-.compare tr.own td {
-  background: var(--band);
-  border-top: 0;
-}
 
-.compare tr.chosen td {
-  background: var(--selected);
-}
 
-.compare .number {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
 
 .who {
   font-weight: 500;
@@ -270,7 +242,7 @@ p {
 /* On its own line, so a long source name can't push the ID into the FFA column. */
 .source-id {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-caption);
   font-weight: 400;
 }
 
@@ -279,15 +251,15 @@ p {
 }
 
 .differs {
-  padding: 0 3px;
-  margin: 0 -3px;
-  border-radius: 3px;
+  padding: 0 var(--space-xxs);
+  margin: 0 calc(-1 * var(--space-xxs));
+  border-radius: var(--radius-xs);
   background: var(--warn-band);
 }
 
 .match span {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .action {
@@ -302,9 +274,9 @@ p {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: var(--radius);
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-md);
   background: var(--warn-band);
 }
 
@@ -312,7 +284,7 @@ p {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 
 /* Beside the 244 px sidebar, the town moves under the street. */
@@ -323,7 +295,7 @@ p {
 
   .inline-town {
     display: block;
-    color: var(--text-2);
+    color: var(--ink-subtle);
   }
 
   .col-match {
@@ -333,7 +305,7 @@ p {
 
 .error {
   color: var(--bad);
-  font-size: 12px;
+  font-size: var(--text-caption);
   overflow-wrap: anywhere;
 }
 </style>

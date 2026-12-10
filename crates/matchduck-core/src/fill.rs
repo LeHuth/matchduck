@@ -19,7 +19,7 @@ use crate::database::in_transaction;
 use crate::error::{Error, Result};
 use crate::matching::quote_literal;
 use crate::reference::{
-    IssueSide, NUMBERS_TABLE, REFERENCE_TABLE, SOURCES_TABLE, count, describe, insert_rows, literal,
+    ISSUES_TABLE, IssueSide, NUMBERS_TABLE, REFERENCE_TABLE, SOURCES_TABLE, count, describe, insert_rows, literal,
 };
 use crate::theater_source::{FfaValue, TheaterSource, ffa_number};
 
@@ -144,7 +144,7 @@ impl AssessmentVerdict {
     /// The verdict in words, for the script and the report.
     pub fn plain(self) -> &'static str {
         match self {
-            AssessmentVerdict::TheaterRight => "the theater's number looks right",
+            AssessmentVerdict::TheaterRight => "the customer's number looks right",
             AssessmentVerdict::ReferenceRight => "the reference looks right",
             AssessmentVerdict::Unclear => "unclear",
         }
@@ -299,6 +299,9 @@ pub struct FillCustomer {
     pub ran_at: Option<String>,
     /// Set when the customer's tables are missing; the counts are then from the last run.
     pub problem: Option<String>,
+    /// Set when the reference changed since the last run: the rows, the counts, and the export
+    /// are then from the old reference.
+    pub outdated: Option<String>,
     pub counts: FillCounts,
     pub check: SelfCheck,
 }
@@ -330,7 +333,10 @@ pub struct FillCounts {
     pub assessed: u64,
 }
 
-/// The `auto` rules without rules 4 and 5, applied to the theaters that have a number.
+/// The `auto` rules without the ones about the customer's other theaters (a number in use, or
+/// two theaters getting one number), applied to the theaters that have a number. A number counts
+/// as disputed here only when reference rows of other tables than the customer's own dispute it:
+/// otherwise every disagreement with the customer would be `undecided`, never `wrong`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SelfCheck {
@@ -358,6 +364,9 @@ pub struct FillRow {
     pub decision: Option<Decided>,
     pub assessment: Option<Assessment>,
     pub candidates: Vec<FillCandidate>,
+    /// For a `differs` theater: the reference rows that have its own number, without the rows of the
+    /// customer's own table, sources in their order. Empty for other statuses.
+    pub reference_holders: Vec<IssueSide>,
 }
 
 /// One page of rows and how many match the filter in all.
@@ -402,6 +411,8 @@ struct Reference {
     side: IssueSide,
     number: u32,
     status: String,
+    /// The number is disputed between reference rows that aren't from the customer's own table.
+    disputed_elsewhere: bool,
     key: PlaceKey,
 }
 
@@ -428,6 +439,8 @@ enum Failure {
     OnlyName,
     Several,
     Disputed,
+    UnusualNumber,
+    OpenAirNumber,
     InUse(Vec<String>),
     WouldGet(Vec<String>),
 }
@@ -439,6 +452,7 @@ pub fn run(connection: &Connection, definition: &FillDefinition) -> Result<FillC
     let sql = definition.source.select_sql(&catalog)?;
     let own_table = definition.source.main_table();
     let references = read_references(connection, own_table)?;
+    let stamp = reference_stamp(connection, own_table)?;
     let closed_sql = definition.source.closed_ids_sql(&catalog)?;
     let theaters = read_theaters(connection, &sql, closed_sql.as_deref())?;
     let (judged, check) = judge(&theaters, &references);
@@ -501,7 +515,7 @@ pub fn run(connection: &Connection, definition: &FillDefinition) -> Result<FillC
         )?;
         connection.execute(
             &format!(
-                "INSERT INTO {RUNS_TABLE} VALUES (?, ?, CAST(now() AS TIMESTAMP), ?, ?, ?, ?)"
+                "INSERT INTO {RUNS_TABLE} VALUES (?, ?, CAST(now() AS TIMESTAMP), ?, ?, ?, ?, ?)"
             ),
             params![
                 customer,
@@ -509,7 +523,8 @@ pub fn run(connection: &Connection, definition: &FillDefinition) -> Result<FillC
                 check.known as i64,
                 check.correct as i64,
                 check.wrong as i64,
-                check.undecided as i64
+                check.undecided as i64,
+                stamp
             ],
         )?;
         write_decisions(connection, definition)
@@ -977,6 +992,7 @@ fn summary(
         source: definition.source.clone(),
         ran_at: None,
         problem,
+        outdated: None,
         counts: FillCounts::default(),
         check: SelfCheck::default(),
     };
@@ -985,7 +1001,8 @@ fn summary(
     }
     let customer = definition.name.as_str();
     let mut statement = connection.prepare(&format!(
-        "SELECT strftime(ran_at, '%Y-%m-%d %H:%M'), known, correct, wrong, undecided \
+        "SELECT strftime(ran_at, '%Y-%m-%d %H:%M'), known, correct, wrong, undecided, reference_stamp, \
+                source_table, CAST(ran_at AS VARCHAR) \
          FROM {RUNS_TABLE} WHERE lower(customer) = lower(?)"
     ))?;
     let run = statement
@@ -998,13 +1015,23 @@ fn summary(
                 wrong: count(row.get(3)?),
                 undecided: count(row.get(4)?),
             },
+            row.get::<_, Option<String>>(5)?,
+            row.get::<_, String>(6)?,
+            row.get::<_, String>(7)?,
         ))
         })?
         .next()
         .transpose()?;
-    let Some((ran_at, check)) = run else {
+    let Some((ran_at, check, stamp, own_table, ran_at_exact)) = run else {
         return Ok(summary);
     };
+    if reference_changed(connection, stamp.as_deref(), &own_table, &ran_at_exact)? {
+        summary.outdated = Some(
+            "The reference changed after this run, so the counts, the review, and the export are from the old \
+             reference. Run the fill again."
+                .to_owned(),
+        );
+    }
     summary.ran_at = Some(ran_at);
     summary.check = check;
     let counts = &mut summary.counts;
@@ -1137,6 +1164,7 @@ fn read_rows(
                 decision,
                 assessment,
                 candidates: Vec::new(),
+                reference_holders: Vec::new(),
             })
         })?
         .collect::<duckdb::Result<Vec<_>>>()?;
@@ -1200,7 +1228,65 @@ fn read_rows(
             rows[index].candidates.push(candidate);
         }
     }
+    add_reference_holders(connection, customer, &mut rows)?;
     Ok(rows)
+}
+
+/// Fills in `reference_holders` of the `differs` rows that have a number.
+fn add_reference_holders(connection: &Connection, customer: &str, rows: &mut [FillRow]) -> Result<()> {
+    let numbers: HashSet<u32> = rows
+        .iter()
+        .filter(|row| row.status == FillStatus::Differs)
+        .filter_map(|row| row.current_ffa)
+        .collect();
+    if numbers.is_empty() {
+        return Ok(());
+    }
+    let reference_tables: i64 = connection.query_row(
+        "SELECT count(*) FROM duckdb_tables() WHERE database_name = current_database() AND schema_name = 'main' \
+         AND table_name IN (?, ?)",
+        params![REFERENCE_TABLE, SOURCES_TABLE],
+        |row| row.get(0),
+    )?;
+    if reference_tables < 2 {
+        return Ok(());
+    }
+    let numbers: Vec<String> = numbers.iter().map(u32::to_string).collect();
+    let mut statement = connection.prepare(&format!(
+        "SELECT r.ffa_nr, r.source, r.source_id, r.name, r.street, r.postal_code, r.city \
+         FROM {REFERENCE_TABLE} AS r LEFT JOIN {SOURCES_TABLE} AS s ON lower(s.source) = lower(r.source) \
+         WHERE r.ffa_nr IN ({}) \
+           AND lower(r.source_table) NOT IN (SELECT lower(source_table) FROM {RUNS_TABLE} WHERE lower(customer) = lower(?)) \
+         ORDER BY s.position NULLS LAST, r.rowid",
+        numbers.join(", ")
+    ))?;
+    let holders = statement.query_map(params![customer], |row| {
+        let text = |index: usize| -> duckdb::Result<String> { Ok(row.get::<_, Option<String>>(index)?.unwrap_or_default()) };
+        let number: i64 = row.get(0)?;
+        Ok((
+            number,
+            IssueSide {
+                source: text(1)?,
+                id: text(2)?,
+                name: text(3)?,
+                street: text(4)?,
+                postal_code: text(5)?,
+                city: text(6)?,
+                ffa: number.to_string(),
+            },
+        ))
+    })?;
+    let mut by_number: HashMap<i64, Vec<IssueSide>> = HashMap::new();
+    for holder in holders {
+        let (number, side) = holder?;
+        by_number.entry(number).or_default().push(side);
+    }
+    for row in rows.iter_mut().filter(|row| row.status == FillStatus::Differs) {
+        if let Some(sides) = row.current_ffa.and_then(|number| by_number.get(&i64::from(number))) {
+            row.reference_holders = sides.clone();
+        }
+    }
+    Ok(())
 }
 
 /// True for a name with `geschlossen`, `geschl.`, or `closed` as a word of its own, as VS users
@@ -1277,15 +1363,81 @@ fn read_theaters(connection: &Connection, sql: &str, closed_sql: Option<&str>) -
     Ok(theaters)
 }
 
-/// The reference rows except those read from `own_table`, sources in their order.
-fn read_references(connection: &Connection, own_table: &str) -> Result<Vec<Reference>> {
-    let exists: i64 = connection.query_row(
+/// The reference rows that a fill of `own_table` reads, as a filter on `r`.
+const NOT_OWN: &str = "lower(r.source_table) <> lower(?)";
+
+/// What a fill of `own_table` reads from the reference, as one value: it changes when a row
+/// that the fill reads, or the status of its number, changes. None without a reference.
+fn reference_stamp(connection: &Connection, own_table: &str) -> Result<Option<String>> {
+    if !reference_tables_exist(connection)? {
+        return Ok(None);
+    }
+    Ok(connection.query_row(
+        &format!(
+            "SELECT CAST(count(*) AS VARCHAR) || ':' || CAST(coalesce(sum(CAST(hash(r.source, r.source_id, r.ffa_nr, \
+                 r.name, r.street, r.postal_code, r.city, coalesce(n.status, 'single')) AS HUGEINT)), 0) AS VARCHAR) \
+             FROM {REFERENCE_TABLE} AS r LEFT JOIN {NUMBERS_TABLE} AS n ON n.ffa_nr = r.ffa_nr \
+             WHERE {NOT_OWN}"
+        ),
+        params![own_table],
+        |row| row.get(0),
+    )?)
+}
+
+/// True when the reference isn't what the run read. A run of an older version has no stamp;
+/// for it, a source that was loaded after the run counts as a change.
+fn reference_changed(connection: &Connection, stamp: Option<&str>, own_table: &str, ran_at: &str) -> Result<bool> {
+    if !reference_tables_exist(connection)? {
+        return Ok(false);
+    }
+    match stamp {
+        Some(stamp) => Ok(reference_stamp(connection, own_table)?.as_deref() != Some(stamp)),
+        None => Ok(connection.query_row(
+            &format!("SELECT count(*) > 0 FROM {SOURCES_TABLE} WHERE loaded_at > CAST(? AS TIMESTAMP)"),
+            params![ran_at],
+            |row| row.get(0),
+        )?),
+    }
+}
+
+fn reference_tables_exist(connection: &Connection) -> Result<bool> {
+    let count: i64 = connection.query_row(
         "SELECT count(*) FROM duckdb_tables() \
-         WHERE database_name = current_database() AND schema_name = 'main' AND table_name IN (?, ?, ?)",
-        params![REFERENCE_TABLE, NUMBERS_TABLE, SOURCES_TABLE],
+         WHERE database_name = current_database() AND schema_name = 'main' AND table_name IN (?, ?, ?, ?)",
+        params![REFERENCE_TABLE, NUMBERS_TABLE, SOURCES_TABLE, ISSUES_TABLE],
         |row| row.get(0),
     )?;
-    let total: i64 = if exists == 3 {
+    Ok(count == 4)
+}
+
+/// The numbers that an open difference between two reference rows involves, neither row
+/// from `own_table`.
+fn disputed_elsewhere(connection: &Connection, own_table: &str) -> Result<HashSet<i64>> {
+    let own = |side: &str| {
+        format!(
+            "EXISTS (SELECT 1 FROM {REFERENCE_TABLE} AS r \
+                     WHERE lower(r.source) = lower(i.source_{side}) AND coalesce(r.source_id, '') = coalesce(i.id_{side}, '') \
+                       AND r.ffa_nr = TRY_CAST(i.ffa_{side} AS INTEGER) AND lower(r.source_table) = lower(?))"
+        )
+    };
+    let mut statement = connection.prepare(&format!(
+        "SELECT DISTINCT unnest([TRY_CAST(i.ffa_a AS BIGINT), TRY_CAST(i.ffa_b AS BIGINT)]) \
+         FROM {ISSUES_TABLE} AS i \
+         WHERE i.source_b IS NOT NULL AND NOT {} AND NOT {}",
+        own("a"),
+        own("b")
+    ))?;
+    let numbers = statement.query_map(params![own_table, own_table], |row| row.get::<_, Option<i64>>(0))?;
+    let mut disputed = HashSet::new();
+    for number in numbers {
+        disputed.extend(number?);
+    }
+    Ok(disputed)
+}
+
+/// The reference rows except those read from `own_table`, sources in their order.
+fn read_references(connection: &Connection, own_table: &str) -> Result<Vec<Reference>> {
+    let total: i64 = if reference_tables_exist(connection)? {
         connection.query_row(&format!("SELECT count(*) FROM {REFERENCE_TABLE}"), [], |row| row.get(0))?
     } else {
         0
@@ -1300,9 +1452,10 @@ fn read_references(connection: &Connection, own_table: &str) -> Result<Vec<Refer
          FROM {REFERENCE_TABLE} AS r \
              LEFT JOIN {SOURCES_TABLE} AS s ON lower(s.source) = lower(r.source) \
              LEFT JOIN {NUMBERS_TABLE} AS n ON n.ffa_nr = r.ffa_nr \
-         WHERE lower(r.source_table) <> lower(?) \
+         WHERE {NOT_OWN} \
          ORDER BY s.position NULLS LAST, r.rowid"
     ))?;
+    let disputed_elsewhere = disputed_elsewhere(connection, own_table)?;
     let rows = statement.query_map(params![own_table], |row| {
         let text = |index: usize| -> duckdb::Result<String> {
             Ok(row.get::<_, Option<String>>(index)?.unwrap_or_default())
@@ -1333,6 +1486,7 @@ fn read_references(connection: &Connection, own_table: &str) -> Result<Vec<Refer
         });
         references.push(Reference {
             number: u32::try_from(number).unwrap_or_default(),
+            disputed_elsewhere: disputed_elsewhere.contains(&number),
             side,
             status,
             key,
@@ -1388,7 +1542,7 @@ fn judge(theaters: &[Theater], references: &[Reference]) -> (Vec<Judged>, SelfCh
         match theater.ffa {
             FfaValue::Number(number) => {
                 check.known += 1;
-                match first_rules(&row.candidates, references) {
+                match auto_rules(theater, &row.candidates, references, |reference| reference.disputed_elsewhere) {
                     Ok(candidate) if candidate.number == number => check.correct += 1,
                     Ok(_) => check.wrong += 1,
                     Err(_) => check.undecided += 1,
@@ -1399,27 +1553,31 @@ fn judge(theaters: &[Theater], references: &[Reference]) -> (Vec<Judged>, SelfCh
             FfaValue::Invalid => {
                 row.status = FillStatus::Differs;
                 row.reason = Some(format!(
-                    "The theater has \"{}\" as its FFA number, which isn't a number; correct it in the customer's data.",
+                    "The customer has \"{}\" as the FFA number, which isn't a number; correct it in the customer's data.",
                     theater.raw_ffa
                 ));
             }
             FfaValue::None if row.candidates.is_empty() => {}
-            FfaValue::None => match first_rules(&row.candidates, references) {
-                Ok(candidate) => {
-                    row.proposed = Some(candidate.number);
-                    match held.get(&candidate.number) {
-                        Some(others) => {
-                            let others = others.iter().map(|id| id.to_string()).collect();
-                            review(&mut row, Failure::InUse(others), references);
+            FfaValue::None => {
+                let disputed = |reference: &Reference| reference.status == "disputed";
+                match first_rules(&row.candidates, references, disputed) {
+                    Ok(candidate) => {
+                        row.proposed = Some(candidate.number);
+                        match (held.get(&candidate.number), number_fits(theater, candidate.number)) {
+                            (Some(others), _) => {
+                                let others = others.iter().map(|id| id.to_string()).collect();
+                                review(&mut row, Failure::InUse(others), references);
+                            }
+                            (None, Err(failure)) => review(&mut row, failure, references),
+                            (None, Ok(())) => row.status = FillStatus::Auto,
                         }
-                        None => row.status = FillStatus::Auto,
+                    }
+                    Err(failure) => {
+                        row.proposed = Some(row.candidates[0].number);
+                        review(&mut row, failure, references);
                     }
                 }
-                Err(failure) => {
-                    row.proposed = Some(row.candidates[0].number);
-                    review(&mut row, failure, references);
-                }
-            },
+            }
         }
         judged.push(row);
     }
@@ -1509,16 +1667,62 @@ fn verdict_name(verdict: Verdict) -> &'static str {
     }
 }
 
-/// Rules 1 to 3 of `auto`: the only candidate that compares `Same`, unless the reference
-/// disputes its number. Another cinema at the same address doesn't count against it: the
-/// name tells the cinemas of one building apart (`EM` and `Gloria`, Bolzstr. 4).
-fn first_rules(candidates: &[Candidate], references: &[Reference]) -> std::result::Result<Candidate, Failure> {
+/// The rules of `auto` that don't look at the customer's other theaters: [`first_rules`], and
+/// a number that fits the theater.
+fn auto_rules(
+    theater: &Theater,
+    candidates: &[Candidate],
+    references: &[Reference],
+    disputed: impl Fn(&Reference) -> bool,
+) -> std::result::Result<Candidate, Failure> {
+    let candidate = first_rules(candidates, references, disputed)?;
+    number_fits(theater, candidate.number)?;
+    Ok(candidate)
+}
+
+/// An FFA number has 4 digits, or 7 for an open-air or drive-in venue. A number of another
+/// length is a typo or a hall's number, and a 7-digit one on a theater whose name doesn't say
+/// open air is likely the open-air event of a regular cinema: a person decides both.
+fn number_fits(theater: &Theater, number: u32) -> std::result::Result<(), Failure> {
+    match number.to_string().len() {
+        4 => Ok(()),
+        7 if theater.name.as_deref().is_some_and(name_says_open_air) => Ok(()),
+        7 => Err(Failure::OpenAirNumber),
+        _ => Err(Failure::UnusualNumber),
+    }
+}
+
+/// True when the name says open-air or drive-in venue: `Open Air`, `OA` as a word, `Freiluft`,
+/// `Autokino`, or a summer event such as `Kinosommer` and `Filmnächte`.
+pub(crate) fn name_says_open_air(name: &str) -> bool {
+    const MARKERS: [&str; 12] = [
+        "open air", "openair", "freiluft", "freilicht", "autokino", "drive in", "sommer", "filmnächte", "filmnaechte",
+        "filmnacht", "wanderkino", "mondschein",
+    ];
+    let words: Vec<String> = name
+        .to_lowercase()
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let spaced = words.join(" ");
+    MARKERS.iter().any(|marker| spaced.contains(marker)) || words.iter().any(|word| word == "oa")
+}
+
+/// Rules 1 to 3 of `auto`: the only candidate that compares `Same`, unless its number is
+/// `disputed`. Another cinema at the same address doesn't count against it: the name tells the
+/// cinemas of one building apart (`EM` and `Gloria`, Bolzstr. 4).
+fn first_rules(
+    candidates: &[Candidate],
+    references: &[Reference],
+    disputed: impl Fn(&Reference) -> bool,
+) -> std::result::Result<Candidate, Failure> {
     let same: Vec<&Candidate> = candidates
         .iter()
         .filter(|candidate| candidate.verdict == Verdict::Same)
         .collect();
     match same.as_slice() {
-        [only] if references[only.reference].status == "disputed" => Err(Failure::Disputed),
+        [only] if disputed(&references[only.reference]) => Err(Failure::Disputed),
         [only] => Ok(**only),
         [] if candidates.iter().any(|candidate| candidate.verdict == Verdict::SameAddress) => {
             Err(Failure::OtherAtAddress)
@@ -1569,6 +1773,15 @@ fn review(row: &mut Judged, failure: Failure, references: &[Reference]) {
             "{}, but the reference disputes the number. Check its issues in the reference.",
             holder(proposed)
         ),
+        Failure::UnusualNumber => format!(
+            "{}, but an FFA number has 4 digits, or 7 for an open-air venue. Check the number before you accept it.",
+            holder(proposed)
+        ),
+        Failure::OpenAirNumber => format!(
+            "{}, the 7-digit number of an open-air or drive-in venue, and the theater's name doesn't say it is one. \
+             Check whether it's the open-air venue or the regular cinema.",
+            holder(proposed)
+        ),
         Failure::InUse(ids) => format!(
             "{}, but {}.",
             holder(proposed),
@@ -1598,7 +1811,7 @@ fn difference(
     {
         let side = &references[candidate.reference].side;
         return Some(format!(
-            "{} has {} for {}, which looks like the same cinema; the theater has {number}.",
+            "{} has {} for {}, which looks like the same cinema; the customer has {number}.",
             side.source,
             candidate.number,
             describe(side)
@@ -1621,7 +1834,7 @@ fn difference(
         })
         .collect();
     Some(format!(
-        "The theater has {number}, but the reference has it only for other cinemas: {}.",
+        "The customer has {number}, but the reference has it only for other cinemas: {}.",
         others.join("; ")
     ))
 }
@@ -1681,7 +1894,9 @@ pub(crate) fn tables_exist(connection: &Connection) -> Result<bool> {
         params![FILL_TABLE, CANDIDATES_TABLE, DECISIONS_TABLE, ASSESSMENTS_TABLE, RUNS_TABLE],
         |row| row.get(0),
     )?;
-    Ok(count == 5 && has_column(connection, DECISIONS_TABLE, "confirmed")?)
+    Ok(count == 5
+        && has_column(connection, DECISIONS_TABLE, "confirmed")?
+        && has_column(connection, RUNS_TABLE, "reference_stamp")?)
 }
 
 /// True when the tables of the first version exist, whatever their shape.
@@ -1737,8 +1952,12 @@ fn ensure_tables(connection: &Connection) -> Result<()> {
              decided_by VARCHAR NOT NULL, confirmed BOOLEAN NOT NULL); \
          CREATE TABLE IF NOT EXISTS {RUNS_TABLE} ( \
              customer VARCHAR NOT NULL, source_table VARCHAR NOT NULL, ran_at TIMESTAMP NOT NULL, \
-             known BIGINT NOT NULL, correct BIGINT NOT NULL, wrong BIGINT NOT NULL, undecided BIGINT NOT NULL);"
+             known BIGINT NOT NULL, correct BIGINT NOT NULL, wrong BIGINT NOT NULL, undecided BIGINT NOT NULL, \
+             reference_stamp VARCHAR);"
     ))?;
+    if !has_column(connection, RUNS_TABLE, "reference_stamp")? {
+        connection.execute_batch(&format!("ALTER TABLE {RUNS_TABLE} ADD COLUMN reference_stamp VARCHAR;"))?;
+    }
     let mut missing = Vec::new();
     for (column, definition) in LATER_DECISION_COLUMNS {
         if !has_column(connection, DECISIONS_TABLE, column)? {
@@ -1931,7 +2150,7 @@ pub(crate) mod tests {
                  number. Check its issues in the reference.",
                 "107 review 6001 (in use) | SHARC has 6001 for Capitol, Biegenstr. 8, Marburg, but theater 108 already \
                  has it.",
-                "108 differs - | The theater has 6001, but the reference has it only for other cinemas: SHARC has it \
+                "108 differs - | The customer has 6001, but the reference has it only for other cinemas: SHARC has it \
                  for Capitol, Biegenstr. 8, Marburg.",
                 "109 review 7001 | SHARC has 7001 for Filmhaus, Mainzer Str. 8, Saarbrücken, but theater 110 would get \
                  it as well.",
@@ -1940,7 +2159,7 @@ pub(crate) mod tests {
                 "111 none - | -",
                 "112 hasNumber - | -",
                 "113 differs - | SHARC has 1513 for Linden-Theater, Lindenstr. 16, Frechen, which looks like the same \
-                 cinema; the theater has 15130.",
+                 cinema; the customer has 15130.",
                 "114 hasNumber - | -",
                 "115 none - | -",
             ]
@@ -1968,6 +2187,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_differing_theater_lists_the_reference_rows_that_have_its_own_number() {
+        let connection = database();
+
+        run(&connection, &tobis()).unwrap();
+
+        let holders = |theater_id: &str| -> Vec<String> {
+            row(&connection, "TOBIS", theater_id)
+                .unwrap()
+                .reference_holders
+                .iter()
+                .map(|side| format!("{} {}:{} {}", side.ffa, side.source, side.id, side.name))
+                .collect()
+        };
+        assert_eq!(holders("108"), ["6001 SHARC:9 Capitol"]);
+        // 15130 is in no reference source; a theater that doesn't differ gets no holders.
+        assert_eq!(holders("113"), Vec::<String>::new());
+        assert_eq!(holders("112"), Vec::<String>::new());
+    }
+
+    #[test]
     fn a_number_the_reference_has_for_the_same_name_in_another_town_is_no_difference() {
         let connection = Connection::open_in_memory().unwrap();
         connection.execute_batch(TABLES).unwrap();
@@ -1992,7 +2231,7 @@ pub(crate) mod tests {
             statuses,
             [
                 "116 hasNumber - | -",
-                "117 differs - | The theater has 9102, but the reference has it only for other cinemas: SHARC has it \
+                "117 differs - | The customer has 9102, but the reference has it only for other cinemas: SHARC has it \
                  for Lux, Hauptstr. 9, Bonn.",
             ]
         );
@@ -2132,6 +2371,138 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_self_check_calls_a_disagreement_with_the_customers_own_reference_rows_wrong() {
+        let without_own = run(&database(), &tobis()).unwrap().check;
+        let connection = database_with(vec![
+            sharc(),
+            ReferenceSource { name: "TOBIS".into(), tables: vec![tobis_source()] },
+        ]);
+        // SHARC's 1513 and the customer's 15130 for the Linden-Theater dispute each other.
+        assert_eq!(
+            texts(&connection, "SELECT status FROM matchduck_reference_numbers WHERE ffa_nr = 1513"),
+            ["disputed"]
+        );
+
+        let check = run(&connection, &tobis()).unwrap().check;
+
+        assert_eq!(check, without_own);
+        assert_eq!(check.wrong, 1);
+    }
+
+    #[test]
+    fn a_number_that_doesnt_fit_the_theater_goes_to_the_review() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(TABLES).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO sharc_kino VALUES \
+                     (20, 'Open Air Kino Seebühne', 'Am See 1', 'Kiel', '1000123'), \
+                     (21, 'Metro', 'Holtenauer Str. 100', 'Kiel', '1000456'), \
+                     (22, 'Studio', 'Wilhelminenstr. 10', 'Kiel', '440101'); \
+                 INSERT INTO tobis_Theater VALUES (120, 'Open Air Kino Seebühne', 12, 0), (121, 'Metro', 13, 0), \
+                     (122, 'Studio', 14, 0), (123, 'Metro', 13, 1000456); \
+                 INSERT INTO tobis_Adresse VALUES (12, 'Am See 1', '24105', 10), (13, 'Holtenauer Str. 100', '24105', 10), \
+                     (14, 'Wilhelminenstr. 10', '24105', 10);",
+            )
+            .unwrap();
+        let mut store = ReferenceStore::default();
+        store.set(sharc()).unwrap();
+        reference::load(&connection, &store, None).unwrap();
+        let before = run(&database(), &tobis()).unwrap().check;
+
+        let summary = run(&connection, &tobis()).unwrap();
+
+        let found: Vec<String> = lines(&connection)
+            .into_iter()
+            .filter(|line| line.starts_with("12"))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                "120 auto 1000123 | -",
+                "121 review 1000456 (in use) | SHARC has 1000456 for Metro, Holtenauer Str. 100, Kiel, but theater 123 \
+                 already has it.",
+                "122 review 440101 | SHARC has 440101 for Studio, Wilhelminenstr. 10, Kiel, but an FFA number has 4 \
+                 digits, or 7 for an open-air venue. Check the number before you accept it.",
+                "123 hasNumber - | -",
+            ]
+        );
+        // The self-check follows the same rule: it leaves 123 to the review.
+        assert_eq!(
+            summary.check,
+            SelfCheck { known: before.known + 1, undecided: before.undecided + 1, ..before }
+        );
+
+        connection.execute_batch("DELETE FROM tobis_Theater WHERE TheaterID = 123").unwrap();
+        run(&connection, &tobis()).unwrap();
+        let metro: Vec<String> = lines(&connection)
+            .into_iter()
+            .filter(|line| line.starts_with("121 "))
+            .collect();
+        assert_eq!(
+            metro,
+            ["121 review 1000456 | SHARC has 1000456 for Metro, Holtenauer Str. 100, Kiel, the 7-digit number of an \
+              open-air or drive-in venue, and the theater's name doesn't say it is one. Check whether it's the \
+              open-air venue or the regular cinema."]
+        );
+    }
+
+    #[test]
+    fn a_name_says_open_air_by_its_words() {
+        for name in [
+            "Open Air Kino Friedberg",
+            "Fiege Kino Open-Air",
+            "OpenAir in Krämers Hof",
+            "Sommer OA Burg Lindenfels",
+            "Freiluftkino am Spreebogen",
+            "Erlebnis Autokino Minden",
+            "Fürstenfelder Kinosommer",
+            "Zittauer Filmnächte",
+            "SubaLi Wanderkino",
+            "Mondscheinkino Tönning",
+        ] {
+            assert!(name_says_open_air(name), "{name}");
+        }
+        for name in ["Filmrauschpalast", "Kino Zukunft", "Roxy", "Kino Büsum", "Broadway"] {
+            assert!(!name_says_open_air(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_run_is_outdated_once_the_reference_it_read_changed() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(TABLES).unwrap();
+        let mut store = ReferenceStore::default();
+        store.set(sharc()).unwrap();
+        reference::load(&connection, &store, None).unwrap();
+        let outdated = || customer_summary(&connection, &tobis()).unwrap().outdated;
+
+        assert_eq!(run(&connection, &tobis()).unwrap().outdated, None);
+        // Loading the same rows again changes nothing that the fill reads.
+        reference::load(&connection, &store, None).unwrap();
+        assert_eq!(outdated(), None);
+
+        connection
+            .execute_batch("INSERT INTO sharc_kino VALUES (30, 'Schauburg', 'Holtenauer Str. 162', 'Kiel', '9002')")
+            .unwrap();
+        reference::load(&connection, &store, None).unwrap();
+        assert_eq!(
+            outdated().as_deref(),
+            Some(
+                "The reference changed after this run, so the counts, the review, and the export are from the old \
+                 reference. Run the fill again."
+            )
+        );
+        assert_eq!(run(&connection, &tobis()).unwrap().outdated, None);
+
+        // A run of an older version has no stamp: a source loaded after it counts as a change.
+        connection.execute_batch("UPDATE matchduck_fill_runs SET reference_stamp = NULL").unwrap();
+        assert_eq!(outdated(), None);
+        reference::load(&connection, &store, None).unwrap();
+        assert!(outdated().is_some());
+    }
+
+    #[test]
     fn an_empty_reference_is_refused_and_the_overview_creates_nothing() {
         let connection = Connection::open_in_memory().unwrap();
         connection.execute_batch(TABLES).unwrap();
@@ -2197,7 +2568,7 @@ pub(crate) mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(
             rows[0].reason.as_deref(),
-            Some("The theater has \"12a\" as its FFA number, which isn't a number; correct it in the customer's data.")
+            Some("The customer has \"12a\" as the FFA number, which isn't a number; correct it in the customer's data.")
         );
         assert!(decide(&connection, &mut store, "kunde", "1", DecisionChange::Accept { ffa_nr: 1004 }).is_err());
     }
@@ -2439,7 +2810,7 @@ pub(crate) mod tests {
         connection
             .execute_batch(
                 "DROP VIEW matchduck_fill_conflicts; DROP VIEW matchduck_fill_result; DROP TABLE matchduck_fill_decisions; \
-                 DROP TABLE matchduck_fill_assessments; \
+                 DROP TABLE matchduck_fill_assessments; ALTER TABLE matchduck_fill_runs DROP COLUMN reference_stamp; \
                  CREATE TABLE matchduck_fill_decisions (customer VARCHAR NOT NULL, theater_id VARCHAR NOT NULL, \
                      kind VARCHAR NOT NULL, ffa_nr INTEGER); \
                  INSERT INTO matchduck_fill_decisions VALUES ('TOBIS', '101', 'reject', NULL); \
@@ -2453,6 +2824,8 @@ pub(crate) mod tests {
         upgrade(&connection).unwrap();
 
         assert!(!needs_upgrade(&connection).unwrap() && tables_exist(&connection).unwrap());
+        let summary = customer_summary(&connection, &tobis()).unwrap();
+        assert!(summary.ran_at.is_some() && summary.outdated.is_none());
         assert_eq!(
             texts(
                 &connection,
@@ -2514,7 +2887,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             texts(&connection, "SELECT reason FROM matchduck_fill_conflicts WHERE theater_id = '108'"),
-            ["The theater has 6001, but the reference has it only for other cinemas: SHARC has it for Capitol, \
+            ["The customer has 6001, but the reference has it only for other cinemas: SHARC has it for Capitol, \
               Biegenstr. 8, Marburg."]
         );
         let columns = texts(

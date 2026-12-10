@@ -5,10 +5,11 @@ import FillCustomerDialog from "../components/FillCustomerDialog.vue";
 import FillDetailsDialog from "../components/FillDetailsDialog.vue";
 import FillExport from "../components/FillExport.vue";
 import FillNumberField from "../components/FillNumberField.vue";
+import FillDifferItem from "../components/FillDifferItem.vue";
 import FillReviewItem from "../components/FillReviewItem.vue";
+import SelectMenu from "../components/SelectMenu.vue";
 import { ROW_LIMIT } from "../api";
 import {
-  assessFill,
   confirmFill,
   decideFill,
   errorMessage,
@@ -25,8 +26,6 @@ import {
   theaterSourceTables,
 } from "../store";
 import type {
-  AssessmentVerdict,
-  FillAssessment,
   FillCounts,
   FillCustomer,
   FillDecision,
@@ -56,8 +55,8 @@ const tabs: { status: FillStatus; label: string; count: keyof FillCounts; note: 
     label: "Differ",
     count: "differs",
     note:
-      "matchduck never changes an existing number. These numbers disagree with the reference, or aren't numbers; they " +
-      "are for someone to check in the customer's database. An assessment only records which number looks right. " +
+      "The customer's number disagrees with the reference, or isn't a number. Highlighted fields differ from the " +
+      "customer's record. Say whose number looks right; matchduck never changes it, the customer's database has to. " +
       "The list is also in the view matchduck_fill_conflicts and in the conflicts file of the export.",
   },
   {
@@ -80,12 +79,6 @@ const tabs: { status: FillStatus; label: string; count: keyof FillCounts; note: 
       "The customer marks these theaters as closed, by the Geschlossen flag or by geschlossen, geschl. or closed in " +
       "the name. matchduck leaves them alone: no match, no review, no number.",
   },
-];
-
-const verdicts: { verdict: AssessmentVerdict; label: string; text: string }[] = [
-  { verdict: "theaterRight", label: "Theater right", text: "The theater's number looks right." },
-  { verdict: "referenceRight", label: "Reference right", text: "The reference looks right; check the customer's database." },
-  { verdict: "unclear", label: "Unclear", text: "Unclear." },
 ];
 
 /** Which rows of the review or the differences to show. */
@@ -163,10 +156,6 @@ const address = (row: { street: string; postalCode: string; city: string }) =>
 const origin = (row: FillRow) => row.candidates.find((candidate) => candidate.ffaNr === row.proposedFfa) ?? row.candidates[0];
 const decisionText = (row: FillRow) =>
   row.decision?.kind === "accept" ? `Accepted ${row.decision.ffaNr}` : row.status === "auto" ? "Rejected" : "Left without a number";
-const verdictText = (assessment: FillAssessment) => verdicts.find((option) => option.verdict === assessment.verdict)?.text ?? "";
-const assessedBy = (assessment: FillAssessment) =>
-  assessment.by === "person" ? "person" : assessment.confirmed ? "assistant, confirmed" : "assistant";
-const assessmentOpen = (row: FillRow) => row.assessment?.by === "assistant" && !row.assessment.confirmed;
 
 async function onRow(row: FillRow, work: () => Promise<string | null>) {
   busyRows.add(row.theaterId);
@@ -177,8 +166,6 @@ async function onRow(row: FillRow, work: () => Promise<string | null>) {
 }
 
 const decide = (row: FillRow, decision: FillDecision | { kind: "clear" }) => onRow(row, () => decideFill(row.theaterId, decision));
-const assess = (row: FillRow, verdict: AssessmentVerdict | null) => onRow(row, () => assessFill(row.theaterId, verdict));
-const confirmRow = (row: FillRow) => onRow(row, () => confirmFill([row.theaterId]));
 
 async function confirmAll() {
   confirmingAll.value = false;
@@ -279,9 +266,14 @@ onBeforeUnmount(() => {
       <section class="card">
         <div class="card-header wrap">
           <span class="card-title">Customer</span>
-          <select :value="fill.selected" :disabled="fill.running" @change="selectFillCustomer(($event.target as HTMLSelectElement).value)">
-            <option v-for="known in fill.customers" :key="known.customer" :value="known.customer">{{ known.customer }}</option>
-          </select>
+          <SelectMenu
+            class="customer-select"
+            :model-value="fill.selected"
+            :options="fill.customers.map((known) => ({ value: known.customer, label: known.customer }))"
+            :disabled="fill.running"
+            label="Customer"
+            @update:model-value="selectFillCustomer"
+          />
           <span class="spacer" />
           <template v-if="confirmingRemove">
             <button class="pill danger" @click="remove">Remove {{ customer.customer }} and its decisions</button>
@@ -320,6 +312,10 @@ onBeforeUnmount(() => {
           <span class="muted">{{ customer.ranAt ? `Run ${customer.ranAt} (UTC)` : "Not run yet" }}</span>
         </div>
         <p v-if="customer.problem" class="warn">{{ customer.problem }}</p>
+        <p v-else-if="customer.outdated && !referenceEmpty" class="warn">
+          The reference changed after this run, so the counts, the review, and the export are from the old reference.
+          <button class="link" :disabled="fill.running" @click="runAgain">Run again.</button>
+        </p>
         <p v-if="referenceEmpty" class="warn">
           The reference has no FFA numbers, so the fill can't run. Add its sources on the
           <button class="link" @click="state.page = 'reference'">Reference</button> page.
@@ -349,7 +345,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="count">
             <span class="count-value" :class="{ warn: customer.counts.differs }">{{ customer.counts.differs.toLocaleString() }}</span>
-            <span class="muted">differ</span>
+            <span class="muted">differ from the reference</span>
           </div>
           <div v-if="customer.counts.closed" class="count">
             <span class="count-value">{{ customer.counts.closed.toLocaleString() }}</span>
@@ -359,8 +355,8 @@ onBeforeUnmount(() => {
 
         <p v-if="customer.check.known" class="check">
           Of {{ customer.check.known.toLocaleString() }} theaters that already have a number, the matcher would have set
-          {{ customer.check.correct.toLocaleString() }} correctly and
-          <span :class="{ warn: customer.check.wrong }">{{ customer.check.wrong.toLocaleString() }} wrongly</span>, and left
+          {{ customer.check.correct.toLocaleString() }} to the number they have and
+          <span :class="{ warn: customer.check.wrong }">{{ customer.check.wrong.toLocaleString() }} to another number</span>, and left
           {{ customer.check.undecided.toLocaleString() }} to the review or without a match.
           <button v-if="customer.check.wrong" class="link" @click="showDiffers">See them under Differ.</button>
         </p>
@@ -426,6 +422,10 @@ onBeforeUnmount(() => {
           <FillReviewItem v-for="row in visible" :key="row.theaterId" :row="row" :customer="customer.customer" />
         </ul>
 
+        <ul v-else-if="fill.tab === 'differs'" class="reviews">
+          <FillDifferItem v-for="row in visible" :key="row.theaterId" :row="row" :customer="customer.customer" />
+        </ul>
+
         <div v-else class="scroll">
           <table class="list">
             <thead>
@@ -434,8 +434,7 @@ onBeforeUnmount(() => {
                 <th>Address</th>
                 <th v-if="fill.tab !== 'none'" class="number">FFA</th>
                 <th v-if="fill.tab === 'auto'">From</th>
-                <th v-if="fill.tab === 'differs' || fill.tab === 'closed'">Why</th>
-                <th v-if="fill.tab === 'differs'">Assessment</th>
+                <th v-if="fill.tab === 'closed'">Why</th>
                 <th v-if="fill.tab === 'auto' || fill.tab === 'none'" />
               </tr>
             </thead>
@@ -462,40 +461,7 @@ onBeforeUnmount(() => {
                     {{ address(origin(row)) }}
                   </template>
                 </td>
-                <td v-if="fill.tab === 'differs' || fill.tab === 'closed'" class="muted reason">{{ row.reason }}</td>
-                <td v-if="fill.tab === 'differs'" class="assessment">
-                  <div v-if="row.assessment" class="assessed">
-                    <span class="tag" :class="{ open: assessmentOpen(row) }">{{ assessedBy(row.assessment) }}</span>
-                    <span class="strong">{{ verdictText(row.assessment) }}</span>
-                    <span v-if="row.assessment.note" class="muted">{{ row.assessment.note }}</span>
-                  </div>
-                  <div class="actions">
-                    <div class="segmented">
-                      <button
-                        v-for="option in verdicts"
-                        :key="option.verdict"
-                        :class="{ active: row.assessment?.verdict === option.verdict }"
-                        :disabled="busyRows.has(row.theaterId)"
-                        @click="assess(row, option.verdict)"
-                      >
-                        {{ option.label }}
-                      </button>
-                    </div>
-                    <button v-if="assessmentOpen(row)" class="pill" :disabled="busyRows.has(row.theaterId)" @click="confirmRow(row)">
-                      <Check :size="13" /> Confirm
-                    </button>
-                    <button
-                      v-if="row.assessment"
-                      class="icon-button"
-                      title="Clear the assessment"
-                      :disabled="busyRows.has(row.theaterId)"
-                      @click="assess(row, null)"
-                    >
-                      <Undo2 :size="13" />
-                    </button>
-                  </div>
-                  <p v-if="rowErrors.has(row.theaterId)" class="error">{{ rowErrors.get(row.theaterId) }}</p>
-                </td>
+                <td v-if="fill.tab === 'closed'" class="muted reason">{{ row.reason }}</td>
                 <td v-if="fill.tab === 'auto' || fill.tab === 'none'" class="action">
                   <div class="actions">
                     <template v-if="row.decision">
@@ -544,20 +510,20 @@ onBeforeUnmount(() => {
 .more {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 12px;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
 }
 
 .fill-page {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--space-sm);
 }
 
 .fill {
   display: grid;
   flex: 0 1 1100px;
-  gap: 12px;
+  gap: var(--space-sm);
   max-width: 1100px;
   min-width: 0;
 }
@@ -569,12 +535,13 @@ onBeforeUnmount(() => {
 }
 
 tr.current td {
-  background: var(--band);
+  background: var(--surface-2);
 }
 
 h1 {
-  margin: 0 0 4px;
-  font-size: 18px;
+  margin: 0 0 var(--space-xxs);
+  font-size: var(--text-card-title);
+  letter-spacing: -0.4px;
   font-weight: 500;
 }
 
@@ -584,40 +551,35 @@ p {
 
 .steps {
   margin: 0;
-  padding-left: 20px;
+  padding-left: var(--space-lg);
 }
 
 .steps li + li {
-  margin-top: 4px;
+  margin-top: var(--space-xxs);
 }
 
 .empty-actions {
-  margin-top: 12px;
+  margin-top: var(--space-sm);
 }
 
 .card-header.wrap {
   flex-wrap: wrap;
 }
 
-select {
-  height: 28px;
+.customer-select {
   min-width: 140px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
 }
 
 .meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
-  margin-bottom: 8px;
+  gap: var(--space-xxs) var(--space-md);
+  margin-bottom: var(--space-xs);
   overflow-wrap: anywhere;
 }
 
 .meta .mono {
-  font-size: 11.5px;
+  font-size: var(--text-caption);
 }
 
 .warn {
@@ -626,13 +588,13 @@ select {
 
 p.warn,
 p.error {
-  margin-bottom: 8px;
+  margin-bottom: var(--space-xs);
   overflow-wrap: anywhere;
 }
 
 .error {
   color: var(--bad);
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .link {
@@ -643,36 +605,17 @@ p.error {
   text-decoration: underline;
 }
 
-.counts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
-  gap: 8px;
-}
-
-.count {
-  display: grid;
-  align-content: start;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: var(--band);
-}
-
-.count-value {
-  font-size: 18px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
 
 .check {
-  margin-top: 10px;
+  margin-top: var(--space-sm);
 }
 
 .note {
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .check + .note {
-  margin-top: 4px;
+  margin-top: var(--space-xxs);
 }
 
 .tabs {
@@ -680,25 +623,25 @@ p.error {
 }
 
 .tab-count {
-  color: var(--text-3);
+  color: var(--ink-tertiary);
   font-variant-numeric: tabular-nums;
 }
 
 .filter {
   width: min(260px, 100%);
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  height: var(--control-height);
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
 }
 
 .filter:focus {
   outline: none;
-  border-color: var(--focus);
+  border-color: var(--hairline-strong);
 }
 
 .tab-note {
-  margin-bottom: 6px;
+  margin-bottom: var(--space-xs);
 }
 
 .reviews {
@@ -719,15 +662,15 @@ p.error {
 
 .list th,
 .list td {
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-xxs) var(--space-xs);
+  border-bottom: 1px solid var(--hairline);
   text-align: left;
   vertical-align: top;
 }
 
 .list th {
-  color: var(--text-2);
-  font-size: 12px;
+  color: var(--ink-subtle);
+  font-size: var(--text-caption);
   font-weight: 500;
 }
 
@@ -752,22 +695,22 @@ p.error {
 .theater-id {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 
 .icon-button.small {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
 }
 
 .rejected {
-  color: var(--text-3);
+  color: var(--ink-tertiary);
   text-decoration: line-through;
 }
 
 .reason,
 .from {
-  font-size: 12px;
+  font-size: var(--text-caption);
   overflow-wrap: anywhere;
 }
 
@@ -779,13 +722,13 @@ p.error {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-xs);
   white-space: nowrap;
 }
 
 .action .error {
   max-width: 260px;
-  margin: 4px 0 0;
+  margin: var(--space-xxs) 0 0;
   overflow-wrap: anywhere;
 }
 
@@ -793,10 +736,10 @@ p.error {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  padding: 6px 10px;
-  border-radius: var(--radius);
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-md);
   background: var(--warn-band);
 }
 
@@ -805,25 +748,4 @@ p.error {
   min-width: 240px;
 }
 
-.assessment {
-  min-width: 280px;
-  font-size: 12px;
-}
-
-.assessed {
-  display: grid;
-  justify-items: start;
-  gap: 2px;
-  margin-bottom: 6px;
-  overflow-wrap: anywhere;
-}
-
-.assessment .actions {
-  justify-content: flex-start;
-}
-
-.assessment .error {
-  margin: 4px 0 0;
-  overflow-wrap: anywhere;
-}
 </style>

@@ -4,6 +4,7 @@ import { FileUp } from "lucide-vue-next";
 import { isTauri } from "../api";
 import { startImport, setShareDatabase, state } from "../store";
 import { pickDataFiles } from "../pickFiles";
+import KnowledgeCard from "../components/KnowledgeCard.vue";
 
 const copied = ref(false);
 
@@ -70,10 +71,15 @@ async function copyMcpCommand() {
       <div class="card-header">
         <span class="card-title">Claude Code</span>
       </div>
-      <p class="muted">Run this once in a terminal to give Claude Code the <code>query</code> tool:</p>
+      <p class="muted">
+        Run this once in a terminal to connect Claude Code. In a sandbox that forgets its setup, run it again in every
+        new session:
+      </p>
       <pre class="mono">{{ mcpCommand }}</pre>
       <button class="pill" @click="copyMcpCommand">{{ copied ? "Copied" : "Copy" }}</button>
     </section>
+
+    <KnowledgeCard v-if="state.status" />
 
     <p v-if="state.status" class="hint">DuckDB {{ state.status.duckdbVersion }}</p>
   </div>
@@ -83,20 +89,21 @@ async function copyMcpCommand() {
 .start {
   display: grid;
   align-content: start;
-  gap: 16px;
+  gap: var(--space-md);
   max-width: 760px;
   margin: 0 auto;
-  padding: 36px 10px;
+  padding: var(--space-xl) var(--space-sm);
 }
 
 .intro {
   display: grid;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 
 h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--text-card-title);
+  letter-spacing: -0.4px;
   font-weight: 500;
 }
 
@@ -105,37 +112,37 @@ p {
 }
 
 .hint {
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--ink-tertiary);
+  font-size: var(--text-caption);
 }
 
 .path {
-  margin-bottom: 10px;
-  color: var(--text-2);
+  margin-bottom: var(--space-sm);
+  color: var(--ink-subtle);
   overflow-wrap: anywhere;
 }
 
 .option {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-xs);
   cursor: pointer;
 }
 
 .option input {
-  margin: 3px 0 0;
+  margin: var(--space-xxs) 0 0;
 }
 
 .option-detail {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 pre {
-  margin: 10px 0;
-  padding: 10px 12px;
-  border-radius: var(--radius);
-  background: var(--band);
+  margin: var(--space-sm) 0;
+  padding: var(--space-sm) var(--space-sm);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
   white-space: pre-wrap;
   word-break: break-all;
 }
