@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use duckdb::{AccessMode, Config, Connection};
 
@@ -23,6 +23,8 @@ pub enum Access {
 pub struct Database {
     path: PathBuf,
     shared: AtomicBool,
+    /// How often the file was opened to change data.
+    writes: AtomicU64,
     /// The open connection while the file is kept open. The lock also runs commands one at a time.
     held: Mutex<Option<Connection>>,
 }
@@ -32,12 +34,18 @@ impl Database {
         Database {
             path,
             shared: AtomicBool::new(shared),
+            writes: AtomicU64::new(0),
             held: Mutex::new(None),
         }
     }
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Counts the commands that asked to change data; a copy of the database is as old as this count.
+    pub fn writes(&self) -> u64 {
+        self.writes.load(Ordering::SeqCst)
     }
 
     pub fn is_shared(&self) -> bool {
@@ -60,6 +68,9 @@ impl Database {
         work: impl FnOnce(&Connection) -> Result<T>,
     ) -> Result<T> {
         let mut held = self.lock();
+        if matches!(access, Access::Write) {
+            self.writes.fetch_add(1, Ordering::SeqCst);
+        }
         if self.is_shared() {
             let connection = open(&self.path, access)?;
             return work(&connection);

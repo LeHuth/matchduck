@@ -4,6 +4,8 @@ export interface Status {
   databaseFile: string;
   /** The file is opened per command, so other tools can open it in between. */
   shareDatabase: boolean;
+  /** The assistant gets tokens in place of FFA numbers. */
+  hideFfaNumbers: boolean;
   mcpUrl: string | null;
   mcpToken: string | null;
 }

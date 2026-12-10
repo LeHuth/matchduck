@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import { FileUp } from "lucide-vue-next";
 import { isTauri } from "../api";
-import { startImport, setShareDatabase, state } from "../store";
+import { startImport, setHideFfaNumbers, setShareDatabase, state } from "../store";
 import { pickDataFiles } from "../pickFiles";
 import KnowledgeCard from "../components/KnowledgeCard.vue";
 
@@ -77,6 +77,27 @@ async function copyMcpCommand() {
       </p>
       <pre class="mono">{{ mcpCommand }}</pre>
       <button class="pill" @click="copyMcpCommand">{{ copied ? "Copied" : "Copy" }}</button>
+      <label v-if="state.status" class="option hide-numbers">
+        <input
+          type="checkbox"
+          :checked="state.status.hideFfaNumbers"
+          @change="setHideFfaNumbers(($event.target as HTMLInputElement).checked)"
+        />
+        <span>
+          Hide FFA numbers from Claude
+          <span class="muted option-detail">
+            <template v-if="state.status.hideFfaNumbers">
+              Claude gets a token such as R-3fa94c21b0 in place of each FFA number, in every tool and in its queries,
+              which read a copy of the database without the numbers. You still see the numbers here, also in Claude's
+              notes. Numbers in free text of your own tables, such as a note column, aren't replaced. Start a new
+              Claude session after you change this.
+            </template>
+            <template v-else>
+              Claude reads the FFA numbers as they are, and they are sent to Anthropic with the rest of what it reads.
+            </template>
+          </span>
+        </span>
+      </label>
     </section>
 
     <KnowledgeCard v-if="state.status" />
@@ -131,6 +152,10 @@ p {
 
 .option input {
   margin: var(--space-xxs) 0 0;
+}
+
+.hide-numbers {
+  margin-top: var(--space-sm);
 }
 
 .option-detail {

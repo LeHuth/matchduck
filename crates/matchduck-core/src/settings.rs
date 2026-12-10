@@ -10,6 +10,8 @@ pub struct Settings {
     pub share_database: bool,
     /// Suggested for the next import when its files come from different folders.
     pub last_source_prefix: String,
+    /// Show the assistant tokens in place of FFA numbers, in every MCP tool.
+    pub hide_ffa_numbers: bool,
 }
 
 impl Default for Settings {
@@ -17,6 +19,7 @@ impl Default for Settings {
         Settings {
             share_database: true,
             last_source_prefix: String::new(),
+            hide_ffa_numbers: false,
         }
     }
 }

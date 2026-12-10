@@ -97,4 +97,5 @@ export const api = {
   dismissSuggestion: (relation: Relation) => call<RelationsOverview>("dismissSuggestion", { relation }),
   applyKeys: () => call<RelationsOverview>("applyKeys"),
   setShareDatabase: (share: boolean) => call<Status>("setShareDatabase", { share }),
+  setHideFfaNumbers: (hide: boolean) => call<Status>("setHideFfaNumbers", { hide }),
 };

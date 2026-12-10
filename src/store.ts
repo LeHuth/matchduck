@@ -105,6 +105,14 @@ export async function setShareDatabase(share: boolean) {
   }
 }
 
+export async function setHideFfaNumbers(hide: boolean) {
+  try {
+    state.status = await api.setHideFfaNumbers(hide);
+  } catch (error) {
+    state.notice = errorMessage(error);
+  }
+}
+
 export async function refreshTables() {
   state.tables = await api.listTables();
 }

@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use duckdb::Connection;
 use duckdb::types::Value as DuckValue;
@@ -22,6 +23,7 @@ use crate::fill::{
 use crate::fill_details::{self, FillDetails};
 use crate::json_file;
 use crate::knowledge::{KnowledgeEntry, KnowledgeStore};
+use crate::mask::{self, Masker};
 use crate::matching::{self, MatchSpec};
 use crate::matrix::{self, CustomerSource, CustomerSummary, MatrixOverview};
 use crate::reference::{
@@ -43,11 +45,18 @@ const RELATIONS_FILE: &str = "relations.json";
 const REFERENCE_FILE: &str = "reference.json";
 const FILL_FILE: &str = "fill.json";
 const KNOWLEDGE_FILE: &str = "knowledge.json";
+/// The key of the tokens that stand for FFA numbers; see [`crate::mask`].
+const MASK_KEY_FILE: &str = "mask-key";
+/// The copy of the database that the assistant queries while the numbers are hidden.
+const MASKED_COPY_FILE: &str = "claude-copy.duckdb";
 
 pub struct Session {
     database: Database,
     data_dir: PathBuf,
     mcp_url: Option<String>,
+    /// What the masked copy was built from; None before the first build. The lock also builds
+    /// and reads the copy one command at a time.
+    masked_copy: Mutex<Option<String>>,
 }
 
 #[derive(Serialize)]
@@ -57,6 +66,7 @@ struct Status {
     data_dir: PathBuf,
     database_file: PathBuf,
     share_database: bool,
+    hide_ffa_numbers: bool,
     /// Where the host serves the MCP endpoint; None when it serves none.
     mcp_url: Option<String>,
     mcp_token: Option<String>,
@@ -92,6 +102,11 @@ struct PlanArgs {
 #[derive(Deserialize)]
 struct ShareArgs {
     share: bool,
+}
+
+#[derive(Deserialize)]
+struct HideArgs {
+    hide: bool,
 }
 
 #[derive(Deserialize)]
@@ -267,6 +282,7 @@ impl Session {
             database,
             data_dir,
             mcp_url: None,
+            masked_copy: Mutex::new(None),
         })
     }
 
@@ -279,7 +295,12 @@ impl Session {
 
     /// The bearer token the MCP endpoint requires, generated and saved on first use.
     pub fn mcp_token(&self) -> Result<String> {
-        let path = self.data_dir.join(MCP_TOKEN_FILE);
+        self.secret(MCP_TOKEN_FILE)
+    }
+
+    /// A random text in `file` of the data folder, generated and saved on first use.
+    fn secret(&self, file: &str) -> Result<String> {
+        let path = self.data_dir.join(file);
         match fs::read_to_string(&path) {
             Ok(token) if !token.trim().is_empty() => Ok(token.trim().to_owned()),
             Ok(_) => save_new_token(&path),
@@ -435,6 +456,11 @@ impl Session {
                 self.set_share_database(args.share)?;
                 to_json(self.status()?)
             }
+            "setHideFfaNumbers" => {
+                let args: HideArgs = parse(command, args)?;
+                self.set_hide_ffa_numbers(args.hide)?;
+                to_json(self.status()?)
+            }
             unknown => Err(Error::UnknownCommand(unknown.to_owned())),
         }
     }
@@ -451,6 +477,83 @@ impl Session {
                 .with_connection(Access::Write, |connection| run_query(connection, sql)),
             result => result,
         }
+    }
+
+    /// The masker while the user hides the FFA numbers from the assistant, else None.
+    pub fn masker(&self) -> Result<Option<Masker>> {
+        let settings: Settings = json_file::load(&self.data_dir.join(SETTINGS_FILE))?;
+        if !settings.hide_ffa_numbers {
+            return Ok(None);
+        }
+        let references: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
+        let fill: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
+        let sources = references
+            .sources
+            .iter()
+            .flat_map(|source| source.tables.iter())
+            .chain(fill.customers.iter().map(|customer| &customer.source));
+        let columns = sources.filter_map(|source| match source {
+            TheaterSource::Flat { table, columns } => Some((table.clone(), columns.ffa.clone())),
+            TheaterSource::Vs { .. } => None,
+        });
+        Ok(Some(Masker::new(&self.secret(MASK_KEY_FILE)?, columns)))
+    }
+
+    /// Runs a query of the assistant while the numbers are hidden: on a copy of the database
+    /// with tokens in place of the numbers, which is built again when the database changed.
+    /// The copy is read-only and its connection reads no file, so no statement reaches a number.
+    pub fn masked_query(&self, masker: &Masker, sql: &str) -> Result<QueryResult> {
+        let path = self.data_dir.join(MASKED_COPY_FILE);
+        let mut built = self.masked_copy.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let stamp = self.masked_copy_stamp(masker);
+        if built.as_deref() != Some(stamp.as_str()) || !path.exists() {
+            *built = None;
+            self.database
+                .with_connection(Access::Read, |connection| mask::build_copy(connection, &path, masker))?;
+            *built = Some(stamp);
+        }
+        let connection = mask::open_copy(&path)?;
+        run_query(&connection, sql).map_err(|error| {
+            if database::is_read_only_rejection(&error) {
+                Error::Match(
+                    "The FFA numbers are hidden, so the query tool reads a copy of the database and can't change \
+                     data. Record decisions with the fill and reference tools."
+                        .to_owned(),
+                )
+            } else {
+                error
+            }
+        })
+    }
+
+    /// Changes when the database file, the commands that wrote to it, or the masking change.
+    fn masked_copy_stamp(&self, masker: &Masker) -> String {
+        let file = |path: PathBuf| {
+            fs::metadata(&path).ok().map(|meta| {
+                let modified = meta
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |since| since.as_nanos());
+                (meta.len(), modified)
+            })
+        };
+        let database = self.database.path().to_path_buf();
+        let mut wal = database.clone().into_os_string();
+        wal.push(".wal");
+        format!(
+            "{:?} {:?} {} {}",
+            file(database),
+            file(PathBuf::from(wal)),
+            self.database.writes(),
+            masker.fingerprint()
+        )
+    }
+
+    /// Every value that an FFA column holds, to turn the assistant's tokens back into numbers.
+    pub fn known_ffa_values(&self, masker: &Masker) -> Result<Vec<String>> {
+        self.database
+            .with_connection(Access::Read, |connection| mask::known_values(connection, masker))
     }
 
     pub fn list_tables(&self) -> Result<Vec<TableInfo>> {
@@ -917,6 +1020,13 @@ impl Session {
         Ok(())
     }
 
+    fn set_hide_ffa_numbers(&self, hide: bool) -> Result<()> {
+        let settings_file = self.data_dir.join(SETTINGS_FILE);
+        let mut settings: Settings = json_file::load(&settings_file)?;
+        settings.hide_ffa_numbers = hide;
+        json_file::save(&settings_file, &settings)
+    }
+
     fn status(&self) -> Result<Status> {
         // An in-memory connection, so the status shows even while another tool locks the file.
         let duckdb_version = Connection::open_in_memory()?.version()?;
@@ -929,6 +1039,7 @@ impl Session {
             data_dir: self.data_dir.clone(),
             database_file: self.database.path().to_path_buf(),
             share_database: self.database.is_shared(),
+            hide_ffa_numbers: json_file::load::<Settings>(&self.data_dir.join(SETTINGS_FILE))?.hide_ffa_numbers,
             mcp_url: self.mcp_url.clone(),
             mcp_token,
         })

@@ -162,7 +162,7 @@ and aim. Rust runs every query, and Vue only shows what Rust returns.
 
 | Path | Contents |
 | --- | --- |
-| `crates/matchduck-core` | The DuckDB connection, the command dispatcher `Session::handle`, and the MCP tools in `mcp.rs`. `database.rs` decides when the database file is open, `relations.rs` checks relations and writes the keys, `file_import.rs` imports CSV files, workbooks, and SQL dumps, `sql_dump.rs` reads T-SQL dumps, `matching.rs` writes the SQL that matches two tables, `matrix.rs` keeps the matching matrix, `tables.rs` lists the tables, and `result_json.rs` turns DuckDB values into JSON. `theater_source.rs` reads a list of cinemas from a flat table or a VS dump, `reference.rs` builds the FFA reference, `fill.rs` runs the fill-in and keeps the decisions, and `export.rs` writes the fill script, the undo script, and the report. |
+| `crates/matchduck-core` | The DuckDB connection, the command dispatcher `Session::handle`, and the MCP tools in `mcp.rs`. `database.rs` decides when the database file is open, `relations.rs` checks relations and writes the keys, `file_import.rs` imports CSV files, workbooks, and SQL dumps, `sql_dump.rs` reads T-SQL dumps, `matching.rs` writes the SQL that matches two tables, `matrix.rs` keeps the matching matrix, `tables.rs` lists the tables, and `result_json.rs` turns DuckDB values into JSON. `theater_source.rs` reads a list of cinemas from a flat table or a VS dump, `reference.rs` builds the FFA reference, `fill.rs` runs the fill-in and keeps the decisions, and `export.rs` writes the fill script, the undo script, and the report. `mask.rs` replaces FFA numbers with tokens in what the MCP tools return and builds the copy that `query` reads while the numbers are hidden. |
 | `crates/address-match` | Decides whether two records are the same cinema by name, street, postal code, and city. The name and city logic is ported from sharc-api's `CinemaMatchScorer`; the street is new. Pure functions, no I/O. |
 | `crates/mcp-http` | The MCP endpoint over HTTP on 127.0.0.1, for the dev server and the Tauri app. |
 | `crates/dev-server` | A small HTTP server that exposes the same commands, so the UI also runs in a browser. It also serves `/mcp`. |
@@ -242,6 +242,73 @@ tools described in [Let Claude do the review](#let-claude-do-the-review).
   read those files too.
 - The `query` tool can also change data: whatever Claude Code creates, changes,
   or drops is saved in your database.
+- Neither holds while the FFA numbers are hidden; see
+  [Hide FFA numbers from Claude](#hide-ffa-numbers-from-claude).
+
+## Hide FFA numbers from Claude
+
+Whatever Claude reads through the tools is sent to Anthropic. To keep the FFA
+numbers on your computer, select **Hide FFA numbers from Claude** on the start
+page, under **Claude Code**. Start a new Claude session afterwards.
+
+Claude then gets a token in place of each number, the same token for the same
+number everywhere:
+
+| Token | Stands for |
+| --- | --- |
+| `R-3fa94c21b0` | A 4-digit number, of a regular cinema. |
+| `O-71c0d2e4aa` | A 7-digit number, of an open-air or drive-in venue. |
+| `R-3fa94c21b0/01` | A 6-digit number: hall 01 of the cinema `R-3fa94c21b0`. |
+| `U5-90b1c3d7e2` | A number of another length, here 5 digits. |
+| `X-5d2e8a01bc` | A value that isn't a number, such as `2271 01`. |
+
+`0`, an empty value, and `-` still read as no number.
+
+Claude can still do the review: it sees which numbers are the same, what kind
+each one is, whether the reference disputes it, and who else has it. It can't
+compare digits, so on a differing theater each candidate says whether its
+number and the theater's own are one digit apart or end alike, which points to
+a typo.
+
+What is hidden, and how:
+
+- **The fill and reference tools** replace every number in their answers: in
+  the number fields, in the sentences that matchduck writes, in keys, in the
+  rows of your tables that **Details** shows, and in notes. Error messages
+  too.
+- **The `query` tool** reads a copy of the database, `claude-copy.duckdb` in
+  the app data folder, in which every FFA column holds tokens. matchduck builds
+  the copy again whenever the database changed. Claude's statements run only on
+  the copy, read-only and without access to any file, so no statement reaches
+  a number. In the copy, FFA columns are text and views are tables. Claude can
+  join and group by a token as by a number, but can't change data with
+  `query`.
+- **What Claude writes** comes back with numbers: when it accepts a candidate
+  by its token or names a token in a note, matchduck saves the number. In the
+  app, the script, and the report you always see numbers.
+
+An FFA column is a column with `FFA` in its name, or the column that you chose
+as **FFA number** for a source or a customer.
+
+The limits:
+
+- **Free text of your own tables.** In a column named like a note, such as
+  `Notiz`, `Bemerkung`, or `Kommentar`, matchduck replaces every figure of 4,
+  6, or 7 digits and every figure after `FFA`. A number that someone typed
+  into another text column, such as a name or an address, stays.
+- **Too much rather than too little.** In notes and note columns, a year or a
+  house number of 4 digits becomes a token as well. Dates and figures named as
+  an ID stay.
+- **The names and addresses are not hidden.** Someone with a list of FFA
+  numbers could look the numbers up again. The tokens keep the numbers
+  themselves out of what is sent.
+- **Claude Code's own file access.** The setting covers the MCP tools. If
+  Claude Code runs with access to the app data folder or to an export, it can
+  read numbers from those files. Start it in a folder without them.
+
+The tokens come from the key in `mask-key` in the app data folder. They stay
+the same as long as that file does, so Claude's earlier notes keep their
+meaning. Delete the file to get new tokens.
 
 ## What Claude remembers
 
@@ -388,8 +455,9 @@ The app data folder (`~/.local/share/dev.matchduck.app/`) holds the database
 `matchduck.duckdb`, `settings.json`, `relations.json`, `reference.json` (the
 reference sources and the assessments of their differences), `knowledge.json`
 (the notes for Claude), `fill.json` (the fill customers, their decisions, and
-their assessments), and
-the MCP token. Imported tables stay in the database until you import the file
+their assessments), the MCP token, `mask-key` (the key of the tokens that
+stand for FFA numbers), and, while the numbers are hidden, `claude-copy.duckdb`
+(the copy that Claude queries). Imported tables stay in the database until you import the file
 again or drop the table with SQL. The JSON files survive deleting the database
 file.
 

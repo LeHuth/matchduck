@@ -12,6 +12,7 @@ mod fill;
 mod fill_details;
 mod json_file;
 mod knowledge;
+mod mask;
 mod matching;
 mod matrix;
 pub mod mcp;

@@ -15,8 +15,9 @@ use serde_json::{Value, json};
 
 use crate::api::{ROW_LIMIT, Session};
 use crate::error::{Error, Result};
-use crate::fill::{AssessmentVerdict, DecidedBy, DecisionChange, FillRow, FillStatus};
+use crate::fill::{AssessmentVerdict, DecidedBy, DecisionChange, FillCandidate, FillRow, FillStatus};
 use crate::knowledge::KnowledgeStore;
+use crate::mask::{self, Masker};
 use crate::reference::{IssueVerdict, ReferenceIssue};
 
 const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -98,6 +99,22 @@ look at how similar ones were decided. What was learned is in the knowledge note
 and where a note of a person contradicts these rules, the note wins. Add a note with knowledge_add when you \
 learn something that holds beyond one case; say it so that someone without this conversation understands it, \
 with an example ID or number. Don't add a note for a single decision; its own note covers that.";
+
+/// Added to the rules while the user hides the FFA numbers; see [`crate::mask`].
+const MASKED_RULES: &str = "Hidden FFA numbers. The user has chosen that no FFA number leaves their computer. \
+So every tool shows a token in place of a number: R-… for a 4-digit number, the number of a regular cinema; O-… \
+for a 7-digit number, the number of an open-air or drive-in venue; U5-… for a number of another length, here 5 \
+digits, which is a typo or an unusual number; X-… for a value that isn't a number; and R-…/01 for a 6-digit number, \
+which is hall 01 of the cinema R-…. The same number has the same token in every tool, table, and session, so \
+compare, join, and group by tokens as you would by numbers. You can't compare digits: on a differs row, \
+resemblesOwnNumber on a candidate says when its number and the theater's own are one digit apart or end alike, \
+which points to a typo. 0, an empty text, -, and NULL still mean no number. Pass a candidate's token as ffaNr to \
+fill_decide, and write tokens in your notes and in knowledge_add; matchduck shows the user the numbers they stand \
+for. Figures of 4, 6, or 7 digits in notes and other free text are replaced as well, so a year or a house number may \
+show up as a token; an ID that is named as one stays. The query tool reads a copy of the database in which every \
+FFA column holds tokens, as text, also where the column was a number: write FFANr = '0', not FFANr = 0. Views are \
+tables in the copy. The copy can't be changed, and the query tool reads no files. Never ask the user for a number \
+behind a token, and don't try to work one out.";
 
 const DEFAULT_PAGE: usize = 20;
 const MAX_PAGE: usize = 50;
@@ -252,7 +269,7 @@ fn tool_definitions() -> Value {
                     "customer": { "type": "string" },
                     "theaterId": { "type": "string" },
                     "decision": { "type": "string", "enum": ["accept", "noNumber", "clear"] },
-                    "ffaNr": { "type": "integer" },
+                    "ffaNr": { "type": ["integer", "string"] },
                     "note": { "type": "string", "maxLength": 500 }
                 },
                 "required": ["briefing", "customer", "theaterId", "decision", "note"]
@@ -378,7 +395,8 @@ struct FillDecideInput {
     customer: String,
     theater_id: String,
     decision: DecideKind,
-    ffa_nr: Option<u32>,
+    /// A number, or its token while the numbers are hidden.
+    ffa_nr: Option<Value>,
     note: Option<String>,
 }
 
@@ -447,28 +465,34 @@ fn call_tool(session: &Session, params: &Value) -> Value {
 /// The tools that change something; they require the token of the current briefing.
 const CHANGING_TOOLS: [&str; 4] = ["fill_decide", "fill_assess", "reference_assess", "knowledge_add"];
 
+/// The rules as the briefing gives them; `masked` while the FFA numbers are hidden.
+fn rules(masked: bool) -> String {
+    if masked { format!("{RULES}\n\n{MASKED_RULES}") } else { RULES.to_owned() }
+}
+
 /// Names the rules and the notes the assistant read: FNV-1a over both.
-fn briefing_token(knowledge: &KnowledgeStore) -> Result<String> {
+fn briefing_token(knowledge: &KnowledgeStore, masked: bool) -> Result<String> {
     let notes = serde_json::to_string(&knowledge.entries).map_err(Error::Serialize)?;
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in RULES.bytes().chain(notes.bytes()) {
+    for byte in rules(masked).bytes().chain(notes.bytes()) {
         hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
     }
     Ok(format!("b-{:08x}", hash as u32 ^ (hash >> 32) as u32))
 }
 
 /// Takes `briefing` out of the arguments of a changing tool and checks it.
-fn check_briefing(session: &Session, name: &str, arguments: &mut Value) -> Result<()> {
+fn check_briefing(session: &Session, name: &str, arguments: &mut Value, masked: bool) -> Result<()> {
     let given = arguments
         .as_object_mut()
         .and_then(|fields| fields.remove("briefing"))
         .and_then(|token| token.as_str().map(str::to_owned));
-    let current = briefing_token(&session.knowledge()?)?;
+    let current = briefing_token(&session.knowledge()?, masked)?;
     match given {
         Some(token) if token.trim() == current => Ok(()),
         Some(_) => Err(Error::Match(format!(
-            "The briefing changed since you read it: someone added or removed a note, or this is a token of \
-             another session. Call briefing again, read the notes, and call {name} with the new token."
+            "The briefing changed since you read it: someone added or removed a note or changed whether the FFA \
+             numbers are hidden, or this is a token of another session. Call briefing again, read the rules and \
+             the notes, and call {name} with the new token."
         ))),
         None => Err(Error::Match(format!(
             "{name} needs the briefing token. Call briefing first, read the rules and the notes, and pass its \
@@ -477,7 +501,7 @@ fn check_briefing(session: &Session, name: &str, arguments: &mut Value) -> Resul
     }
 }
 
-fn briefing(session: &Session) -> Result<Value> {
+fn briefing(session: &Session, masked: bool) -> Result<Value> {
     let knowledge = session.knowledge()?;
     let reference = session.reference_overview()?;
     let differences = |wanted: &dyn Fn(&ReferenceIssue) -> bool| {
@@ -511,8 +535,8 @@ fn briefing(session: &Session) -> Result<Value> {
         })
         .collect();
     Ok(json!({
-        "briefing": briefing_token(&knowledge)?,
-        "rules": RULES,
+        "briefing": briefing_token(&knowledge, masked)?,
+        "rules": rules(masked),
         "knowledge": knowledge.entries,
         "state": {
             "reference": {
@@ -529,20 +553,84 @@ fn briefing(session: &Session) -> Result<Value> {
     }))
 }
 
-fn run_tool(session: &Session, name: &str, mut arguments: Value) -> Result<String> {
+/// While the FFA numbers are hidden, nothing leaves here with a number: the answer and the
+/// error message are masked, and what the assistant passes is turned back before it is used.
+fn run_tool(session: &Session, name: &str, arguments: Value) -> Result<String> {
+    let masker = session.masker()?;
+    match tool_answer(session, name, arguments, masker.as_ref()) {
+        Err(error) => Err(match &masker {
+            Some(masker) => Error::Match(masker.text(&error.to_string())),
+            None => error,
+        }),
+        answer => answer,
+    }
+}
+
+/// `text` as the app keeps it: with the numbers that the assistant's tokens stand for.
+fn unmasked(session: &Session, masker: Option<&Masker>, text: &str) -> Result<String> {
+    match masker {
+        Some(masker) if mask::may_hold_token(text) => Ok(masker.unmask_text(text, &session.known_ffa_values(masker)?)),
+        _ => Ok(text.to_owned()),
+    }
+}
+
+/// The key of a difference as the app knows it, for a key with tokens.
+fn real_key(session: &Session, masker: Option<&Masker>, key: &str) -> Result<String> {
+    let Some(masker) = masker else { return Ok(key.to_owned()) };
+    let issues = session.reference_overview()?.issues;
+    let found = issues.iter().find(|issue| masker.key(&issue.key) == key.trim());
+    Ok(found.map_or(key.to_owned(), |issue| issue.key.clone()))
+}
+
+/// The number that `fill_decide` accepts: a number, or the token of one of the theater's candidates.
+fn accepted_number(
+    session: &Session,
+    masker: Option<&Masker>,
+    customer: &str,
+    theater_id: &str,
+    given: &Value,
+) -> Result<u32> {
+    let text = match given {
+        Value::Number(number) => number.to_string(),
+        Value::String(text) => text.trim().to_owned(),
+        _ => return Err(Error::Match("Give ffaNr, the candidate's number, to accept it.".to_owned())),
+    };
+    if let Ok(number) = text.parse() {
+        return Ok(number);
+    }
+    let Some(masker) = masker else {
+        return Err(Error::Match(format!("ffaNr must be a number, not {text}.")));
+    };
+    let row = session.fill_details(customer, theater_id)?.row;
+    let candidate = row.candidates.iter().find(|candidate| masker.number(candidate.ffa_nr) == text);
+    candidate.map(|candidate| candidate.ffa_nr).ok_or_else(|| {
+        Error::Match(format!(
+            "{text} isn't a candidate of theater {theater_id}. Pass the ffaNr of one of its candidates, as fill_rows \
+             gives it, or choose noNumber, or leave the theater for a person."
+        ))
+    })
+}
+
+fn tool_answer(session: &Session, name: &str, mut arguments: Value, masker: Option<&Masker>) -> Result<String> {
+    let masked = masker.is_some();
     if CHANGING_TOOLS.contains(&name) {
-        check_briefing(session, name, &mut arguments)?;
+        check_briefing(session, name, &mut arguments, masked)?;
     }
     let value = match name {
-        "briefing" => briefing(session)?,
+        "briefing" => briefing(session, masked)?,
         "knowledge_add" => {
             let input: KnowledgeAddInput = input(name, arguments)?;
-            let note = session.add_knowledge(&input.topic, &input.text, DecidedBy::Assistant)?;
-            json!({ "note": note, "briefing": briefing_token(&session.knowledge()?)? })
+            let (topic, text) = (unmasked(session, masker, &input.topic)?, unmasked(session, masker, &input.text)?);
+            let note = session.add_knowledge(&topic, &text, DecidedBy::Assistant)?;
+            json!({ "note": note, "briefing": briefing_token(&session.knowledge()?, masked)? })
         }
         "query" => {
             let input: QueryInput = input(name, arguments)?;
-            return serde_json::to_string(&session.query(&input.sql)?).map_err(Error::Serialize);
+            let result = match masker {
+                Some(masker) => session.masked_query(masker, &input.sql)?,
+                None => session.query(&input.sql)?,
+            };
+            return serde_json::to_string(&result).map_err(Error::Serialize);
         }
         "fill_customers" => {
             let customers: Vec<Value> = session
@@ -577,7 +665,7 @@ fn run_tool(session: &Session, name: &str, mut arguments: Value) -> Result<Strin
                 offset,
                 input.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE),
             )?;
-            let rows: Vec<Value> = page.rows.iter().map(row_json).collect();
+            let rows: Vec<Value> = page.rows.iter().map(|row| row_json(row, masked)).collect();
             json!({ "status": input.status.as_str(), "total": page.total, "offset": offset, "rows": rows })
         }
         "fill_details" => {
@@ -588,7 +676,9 @@ fn run_tool(session: &Session, name: &str, mut arguments: Value) -> Result<Strin
         "fill_decide" => {
             let input: FillDecideInput = input(name, arguments)?;
             let decision = match (input.decision, input.ffa_nr) {
-                (DecideKind::Accept, Some(ffa_nr)) => DecisionChange::Accept { ffa_nr },
+                (DecideKind::Accept, Some(given)) => DecisionChange::Accept {
+                    ffa_nr: accepted_number(session, masker, &input.customer, &input.theater_id, &given)?,
+                },
                 (DecideKind::Accept, None) => {
                     return Err(Error::Match(
                         "Give ffaNr, the candidate's number, to accept it.".to_owned(),
@@ -597,7 +687,7 @@ fn run_tool(session: &Session, name: &str, mut arguments: Value) -> Result<Strin
                 (DecideKind::NoNumber, _) => DecisionChange::Reject,
                 (DecideKind::Clear, _) => DecisionChange::Clear,
             };
-            let note = input.note.unwrap_or_default();
+            let note = unmasked(session, masker, &input.note.unwrap_or_default())?;
             let decided = session.assistant_decide_fill(&input.customer, &input.theater_id, decision, &note)?;
             json!({
                 "theaterId": decided.row.theater_id,
@@ -613,7 +703,7 @@ fn run_tool(session: &Session, name: &str, mut arguments: Value) -> Result<Strin
                 AssessKind::Unclear => Some(AssessmentVerdict::Unclear),
                 AssessKind::Clear => None,
             };
-            let note = input.note.unwrap_or_default();
+            let note = unmasked(session, masker, &input.note.unwrap_or_default())?;
             let assessed = session.assistant_assess_fill(&input.customer, &input.theater_id, verdict, &note)?;
             json!({
                 "theaterId": assessed.row.theater_id,
@@ -635,7 +725,7 @@ fn run_tool(session: &Session, name: &str, mut arguments: Value) -> Result<Strin
         }
         "reference_details" => {
             let input: ReferenceKeyInput = input(name, arguments)?;
-            let details = session.reference_issue_details(&input.key)?;
+            let details = session.reference_issue_details(&real_key(session, masker, &input.key)?)?;
             shortened(serde_json::to_value(&details).map_err(Error::Serialize)?)
         }
         "reference_assess" => {
@@ -647,11 +737,15 @@ fn run_tool(session: &Session, name: &str, mut arguments: Value) -> Result<Strin
                 ReferenceAssessKind::Unclear => Some(IssueVerdict::Unclear),
                 ReferenceAssessKind::Clear => None,
             };
-            let note = input.note.unwrap_or_default();
-            let issue = session.assistant_assess_reference(&input.key, verdict, &note)?;
+            let note = unmasked(session, masker, &input.note.unwrap_or_default())?;
+            let issue = session.assistant_assess_reference(&real_key(session, masker, &input.key)?, verdict, &note)?;
             json!({ "key": issue.key, "assessment": issue.assessment })
         }
         unknown => return Err(Error::UnknownCommand(format!("tool {unknown}"))),
+    };
+    let value = match masker {
+        Some(masker) => masker.value(value),
+        None => value,
     };
     serde_json::to_string(&value).map_err(Error::Serialize)
 }
@@ -688,24 +782,18 @@ fn issue_json(issue: &ReferenceIssue) -> Value {
     })
 }
 
-/// A row as `fill_rows` gives it: what the model needs to judge it, and no more.
-fn row_json(row: &FillRow) -> Value {
+/// A row as `fill_rows` gives it: what the model needs to judge it, and no more. While the
+/// numbers are hidden, a candidate says how its number resembles the theater's own.
+fn row_json(row: &FillRow, masked: bool) -> Value {
     let candidates: Vec<Value> = row
         .candidates
         .iter()
         .map(|candidate| {
-            json!({
-                "ffaNr": candidate.ffa_nr,
-                "verdict": candidate.verdict,
-                "score": (candidate.score * 100.0).round() / 100.0,
-                "numberStatus": candidate.number_status,
-                "source": candidate.source,
-                "id": candidate.id,
-                "name": candidate.name,
-                "street": candidate.street,
-                "postalCode": candidate.postal_code,
-                "city": candidate.city
-            })
+            let mut candidate_json = candidate_json(candidate);
+            if let (true, Some(own)) = (masked, row.current_ffa) {
+                candidate_json["resemblesOwnNumber"] = json!(mask::resemblance(own, candidate.ffa_nr));
+            }
+            candidate_json
         })
         .collect();
     json!({
@@ -721,6 +809,21 @@ fn row_json(row: &FillRow) -> Value {
         "candidates": candidates,
         "decision": row.decision,
         "assessment": row.assessment
+    })
+}
+
+fn candidate_json(candidate: &FillCandidate) -> Value {
+    json!({
+        "ffaNr": candidate.ffa_nr,
+        "verdict": candidate.verdict,
+        "score": (candidate.score * 100.0).round() / 100.0,
+        "numberStatus": candidate.number_status,
+        "source": candidate.source,
+        "id": candidate.id,
+        "name": candidate.name,
+        "street": candidate.street,
+        "postalCode": candidate.postal_code,
+        "city": candidate.city
     })
 }
 
@@ -764,7 +867,7 @@ mod tests {
     /// Calls a tool; the text comes back as JSON when it is JSON, else as a string.
     fn call(session: &Session, name: &str, mut arguments: Value) -> (bool, Value) {
         if CHANGING_TOOLS.contains(&name) && arguments.get("briefing").is_none() {
-            arguments["briefing"] = json!(briefing_token(&session.knowledge().unwrap()).unwrap());
+            arguments["briefing"] = json!(briefing_token(&session.knowledge().unwrap(), session.masker().unwrap().is_some()).unwrap());
         }
         call_as_given(session, name, arguments)
     }
@@ -948,6 +1051,158 @@ mod tests {
         assert!(!failed);
         fs::remove_dir_all(dir).ok();
     }
+    #[test]
+    fn with_the_numbers_hidden_no_tool_gives_one_away_and_the_app_still_gets_numbers() {
+        let dir = scratch_dir("hidden");
+        let session = session_with_a_run(&dir);
+        fs::write(dir.join("mask-key"), "a-key-for-this-test").unwrap();
+        let status = session.handle("setHideFfaNumbers", json!({ "hide": true })).unwrap();
+        assert_eq!(status["hideFfaNumbers"], json!(true));
+        let masker = session.masker().unwrap().unwrap();
+        let token = |number: u32| masker.number(number);
+        let said = std::cell::RefCell::new(Vec::new());
+        let ask = |name: &str, arguments: Value| {
+            let (failed, answer) = call(&session, name, arguments);
+            said.borrow_mut().push(format!("{name}: {answer}"));
+            (failed, answer)
+        };
+
+        let (_, briefed) = ask("briefing", json!({}));
+        assert!(briefed["rules"].as_str().unwrap().contains("Hidden FFA numbers"));
+
+        let (_, review) = ask("fill_rows", json!({ "customer": "Kunde", "status": "review" }));
+        assert_eq!(review["rows"][0]["candidates"][0]["ffaNr"], json!(token(4101)));
+        assert_eq!(review["rows"][0]["currentFfa"], json!(null));
+        let (_, differs) = ask("fill_rows", json!({ "customer": "Kunde", "status": "differs" }));
+        let row = &differs["rows"][0];
+        assert_eq!(
+            (&row["currentFfa"], &row["candidates"][0]["ffaNr"], &row["candidates"][0]["resemblesOwnNumber"]),
+            (&json!(token(4209)), &json!(token(4201)), &json!("one digit apart"))
+        );
+        assert_eq!(
+            row["reason"],
+            json!(format!(
+                "REF has {} for Sternlicht, Gartenweg 7, Neudorf, which looks like the same cinema; the customer has {}.",
+                token(4201),
+                token(4209)
+            ))
+        );
+        let (failed, details) = ask("fill_details", json!({ "customer": "Kunde", "theaterId": "2" }));
+        assert!(!failed, "{details}");
+        let own_number = details["theater"]["rows"][0][0]["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|field| field["column"] == json!("FFANr"))
+            .unwrap();
+        assert_eq!(own_number["value"], json!(token(4209)));
+
+        // The assistant passes tokens; the app keeps numbers.
+        let (failed, refused) = ask(
+            "fill_decide",
+            json!({ "customer": "Kunde", "theaterId": "1", "decision": "accept", "ffaNr": token(4201), "note": "Wrong one." }),
+        );
+        assert!(failed && refused.as_str().unwrap().contains("isn't a candidate of theater 1"), "{refused}");
+        let note = format!("The same house, and {} is the only cinema there.", token(4101));
+        let (failed, decided) = ask(
+            "fill_decide",
+            json!({ "customer": "Kunde", "theaterId": "1", "decision": "accept", "ffaNr": token(4101), "note": note }),
+        );
+        assert!(!failed, "{decided}");
+        assert_eq!((&decided["decision"]["ffaNr"], &decided["decision"]["note"]), (&json!(token(4101)), &json!(note)));
+        let kept = session.query("SELECT ffa_nr, note FROM matchduck_fill_decisions").unwrap();
+        assert_eq!(kept.rows, [[json!(4101), json!("The same house, and 4101 is the only cinema there.")]]);
+        let (failed, assessed) = ask(
+            "fill_assess",
+            json!({ "customer": "Kunde", "theaterId": "2", "verdict": "referenceRight",
+                    "note": format!("{} and {} are one digit apart, a typo.", token(4209), token(4201)) }),
+        );
+        assert!(!failed, "{assessed}");
+        let (failed, noted) = ask(
+            "knowledge_add",
+            json!({ "topic": "REF", "text": format!("REF has {} for Orbit, Kino ID 1.", token(4101)) }),
+        );
+        assert!(!failed, "{noted}");
+        assert_eq!(session.knowledge().unwrap().entries[0].text, "REF has 4101 for Orbit, Kino ID 1.");
+        let (_, briefed) = ask("briefing", json!({}));
+        assert_eq!(briefed["knowledge"][0]["text"], json!(format!("REF has {} for Orbit, Kino ID 1.", token(4101))));
+
+        // The query tool reads the copy, which follows the database.
+        let (failed, numbers) = ask("query", json!({ "sql": "SELECT FFANr FROM kunde ORDER BY TheaterID" }));
+        assert!(!failed, "{numbers}");
+        assert_eq!(numbers["rows"], json!([["0"], [token(4209)]]));
+        let (_, decisions) = ask("query", json!({ "sql": "SELECT theater_id, ffa_nr, note FROM matchduck_fill_decisions" }));
+        assert_eq!(decisions["rows"], json!([["1", token(4101), note]]));
+        let (_, joined) = ask(
+            "query",
+            json!({ "sql": "SELECT k.Theater FROM kunde AS k JOIN matchduck_reference AS r ON r.ffa_nr = k.FFANr" }),
+        );
+        assert_eq!(joined["rows"], json!([]));
+        let (failed, written) = ask("query", json!({ "sql": "UPDATE kunde SET FFANr = '1'" }));
+        assert!(failed && written.as_str().unwrap().contains("can't change"), "{written}");
+        let (failed, read) = ask(
+            "query",
+            json!({ "sql": format!("SELECT * FROM '{}'", dir.join("matchduck.duckdb").display()) }),
+        );
+        assert!(failed && read.as_str().unwrap().contains("disabled by configuration"), "{read}");
+
+        // A second source disagrees with the first: the keys of the difference carry tokens.
+        session
+            .query(
+                "CREATE TABLE ref2_kino AS SELECT * FROM (VALUES ('4102', 'Orbit', 'Lindenallee 4', 'Musterstadt', '4102')) \
+                 t(\"Kino ID\", \"Kino Name\", \"Straße\", Stadt, \"FFA ID\")",
+            )
+            .unwrap();
+        let second = session.handle("suggestTheaterSource", json!({ "table": "ref2_kino" })).unwrap();
+        session
+            .handle("setReferenceSource", json!({ "source": { "name": "REF2", "tables": [second] } }))
+            .unwrap();
+        let (_, issues) = ask("reference_issues", json!({}));
+        let key = issues["issues"][0]["key"].as_str().unwrap().to_owned();
+        assert_eq!(key, format!("cinema_disputed:ref/1/{}|ref2/{1}/{1}", token(4101), token(4102)));
+        assert_eq!(issues["issues"][0]["b"]["id"], json!(token(4102)));
+        let (failed, issue) = ask("reference_details", json!({ "key": key }));
+        assert!(!failed, "{issue}");
+        let (failed, verdict) = ask(
+            "reference_assess",
+            json!({ "key": key, "verdict": "aRight", "note": format!("The customer's dump has {} as well.", token(4101)) }),
+        );
+        assert!(!failed, "{verdict}");
+        assert_eq!(verdict["key"], json!(key));
+        let stored = fs::read_to_string(dir.join("reference.json")).unwrap();
+        assert!(stored.contains("cinema_disputed:ref/1/4101|ref2/4102/4102") && stored.contains("has 4101 as well"), "{stored}");
+        let (failed, references) = ask("query", json!({ "sql": "SELECT source_id, ffa_nr FROM matchduck_reference ORDER BY source" }));
+        assert!(!failed, "{references}");
+        assert_eq!(references["rows"], json!([["1", token(4101)], ["2", token(4201)], [token(4102), token(4102)]]));
+
+        // The copy is also built while the app keeps the database file open and locked.
+        session.handle("setShareDatabase", json!({ "share": false })).unwrap();
+        session.query("INSERT INTO kunde VALUES ('3', 'Neu', 'Weg 1', 'Neudorf', '4201')").unwrap();
+        let (failed, kept_open) = ask("query", json!({ "sql": "SELECT FFANr FROM kunde WHERE TheaterID = '3'" }));
+        assert!(!failed, "{kept_open}");
+        assert_eq!(kept_open["rows"], json!([[token(4201)]]));
+        session.handle("setShareDatabase", json!({ "share": true })).unwrap();
+
+        for answer in said.borrow().iter() {
+            for number in ["4101", "4102", "4201", "4209"] {
+                assert!(!answer.contains(number), "{number} in {answer}");
+            }
+        }
+
+        // Off again, the tools give numbers, and a token of the old briefing is refused.
+        session.handle("setHideFfaNumbers", json!({ "hide": false })).unwrap();
+        let (_, plain) = call(&session, "fill_rows", json!({ "customer": "Kunde", "status": "differs", "undecidedOnly": false }));
+        assert_eq!(plain["rows"][0]["currentFfa"], json!(4209));
+        assert!(plain["rows"][0]["candidates"][0].get("resemblesOwnNumber").is_none());
+        let (failed, _) = call_as_given(
+            &session,
+            "knowledge_add",
+            json!({ "briefing": briefed["briefing"], "topic": "REF", "text": "Another note." }),
+        );
+        assert!(failed);
+        fs::remove_dir_all(dir).ok();
+    }
+
     #[test]
     fn fill_details_gives_the_source_rows_and_cuts_long_texts_only_for_the_model() {
         let dir = scratch_dir("details");
