@@ -3,6 +3,8 @@ import { computed, reactive, ref } from "vue";
 import { Database, Play, Wand2 } from "lucide-vue-next";
 import AddToMatrix from "../components/AddToMatrix.vue";
 import ResultGrid from "../components/ResultGrid.vue";
+import SelectMenu from "../components/SelectMenu.vue";
+import { tableSelectGroups } from "../tableGroups";
 import { runQuery, saveQueryAsTable, showTable, state, writeMatchSql } from "../store";
 import type { JoinKind, MatchSpec } from "../types";
 
@@ -24,6 +26,8 @@ const joinKinds: { kind: JoinKind; label: string; title: string }[] = [
 ];
 
 const columnsOf = (table: string) => state.tables.find((candidate) => candidate.name === table)?.columns ?? [];
+const columnOptions = (table: string) => columnsOf(table).map((column) => ({ value: column.name, label: column.name }));
+const tableGroups = computed(() => tableSelectGroups(state.tables));
 const specComplete = computed(() => Boolean(spec.left && spec.leftColumn && spec.right && spec.rightColumn));
 const exists = computed(() => state.tables.some((table) => table.name.toLowerCase() === tableName.value.trim().toLowerCase()));
 
@@ -48,23 +52,23 @@ function runOnShortcut(event: KeyboardEvent) {
       </div>
       <div class="sides">
         <span class="side-label">A</span>
-        <select v-model="spec.left" @change="spec.leftColumn = ''">
-          <option value="" disabled>Table</option>
-          <option v-for="table in state.tables" :key="table.name">{{ table.name }}</option>
-        </select>
-        <select v-model="spec.leftColumn" :disabled="!spec.left">
-          <option value="" disabled>Matching field</option>
-          <option v-for="column in columnsOf(spec.left)" :key="column.name">{{ column.name }}</option>
-        </select>
+        <SelectMenu v-model="spec.left" :groups="tableGroups" placeholder="Table" label="Table A" @change="spec.leftColumn = ''" />
+        <SelectMenu
+          v-model="spec.leftColumn"
+          :options="columnOptions(spec.left)"
+          :disabled="!spec.left"
+          placeholder="Matching field"
+          label="Matching field of A"
+        />
         <span class="side-label">B</span>
-        <select v-model="spec.right" @change="spec.rightColumn = ''">
-          <option value="" disabled>Table</option>
-          <option v-for="table in state.tables" :key="table.name">{{ table.name }}</option>
-        </select>
-        <select v-model="spec.rightColumn" :disabled="!spec.right">
-          <option value="" disabled>Matching field</option>
-          <option v-for="column in columnsOf(spec.right)" :key="column.name">{{ column.name }}</option>
-        </select>
+        <SelectMenu v-model="spec.right" :groups="tableGroups" placeholder="Table" label="Table B" @change="spec.rightColumn = ''" />
+        <SelectMenu
+          v-model="spec.rightColumn"
+          :options="columnOptions(spec.right)"
+          :disabled="!spec.right"
+          placeholder="Matching field"
+          label="Matching field of B"
+        />
       </div>
       <div class="options">
         <div class="segmented">
@@ -140,7 +144,7 @@ function runOnShortcut(event: KeyboardEvent) {
 <style scoped>
 .query {
   display: grid;
-  gap: 12px;
+  gap: var(--space-sm);
   min-width: 0;
 }
 
@@ -148,32 +152,35 @@ function runOnShortcut(event: KeyboardEvent) {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 
 .side-label {
   width: 18px;
-  color: var(--text-3);
+  color: var(--ink-tertiary);
   font-weight: 600;
   text-align: center;
 }
 
-select,
-.name-input {
-  height: 28px;
+.select {
   min-width: 0;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
+}
+
+.name-input {
+  height: var(--control-height);
+  min-width: 0;
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
 }
 
 .options {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  margin-top: 12px;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
 }
 
 .spacer {
@@ -183,17 +190,17 @@ select,
 .check {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   cursor: pointer;
 }
 
 .editor {
   width: 100%;
   min-height: 180px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--band);
+  padding: var(--space-sm) var(--space-sm);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
   resize: vertical;
   line-height: 1.5;
   tab-size: 4;
@@ -202,7 +209,7 @@ select,
 .editor:focus,
 .name-input:focus {
   outline: none;
-  border-color: var(--focus);
+  border-color: var(--hairline-strong);
 }
 
 .name-input {
@@ -211,21 +218,21 @@ select,
 
 .error {
   margin: 0;
-  padding: 10px 12px;
-  border: 1px solid #f0d2d0;
-  border-radius: 8px;
+  padding: var(--space-sm) var(--space-sm);
+  border: 1px solid var(--bad-border);
+  border-radius: var(--radius-md);
   background: var(--bad-band);
   color: var(--bad);
   white-space: pre-wrap;
 }
 
 .saved {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-xs);
 }
 
 .note {
-  margin: 0 0 8px;
-  font-size: 12px;
+  margin: 0 0 var(--space-xs);
+  font-size: var(--text-caption);
 }
 
 .link {
@@ -233,9 +240,9 @@ select,
   border: 0;
   background: none;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--text-caption);
   text-decoration: underline;
-  text-decoration-color: var(--text-3);
+  text-decoration-color: var(--ink-tertiary);
   text-underline-offset: 2px;
 }
 </style>

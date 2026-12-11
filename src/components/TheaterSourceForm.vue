@@ -10,8 +10,10 @@ export function theaterSourceComplete(source: TheaterSource | null): boolean {
 </script>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { ref } from "vue";
 import { api } from "../api";
+import SelectMenu from "./SelectMenu.vue";
+import { tableSelectGroups } from "../tableGroups";
 import { errorMessage, state } from "../store";
 import type { FlatColumns } from "../types";
 
@@ -26,7 +28,11 @@ const columnsOf = (table: string) =>
   state.tables.find((candidate) => candidate.name === table)?.columns.map((column) => column.name) ?? [];
 /** Keeps a chosen table or column that no longer exists selectable, so editing shows what's stored. */
 const withCurrent = (names: string[], current: string | null) => (current && !names.includes(current) ? [...names, current] : names);
-const tableNames = computed(() => state.tables.map((table) => table.name));
+/** An optional column starts with "none" (value ""), which clears it. */
+const columnOptions = (table: string, current: string | null, optional: boolean) => [
+  ...(optional ? [{ value: "", label: "none" }] : []),
+  ...withCurrent(columnsOf(table), current).map((column) => ({ value: column, label: column })),
+];
 const mainTable = (value: TheaterSource | null) => (value ? (value.kind === "flat" ? value.table : value.theater) : "");
 
 const flatFields: { field: keyof FlatColumns; label: string; optional: boolean }[] = [
@@ -65,10 +71,13 @@ function setVsTable(field: "address" | "city", table: string) {
   <div class="theater-source">
     <label class="row">
       <span class="label">Table</span>
-      <select :value="mainTable(source)" :disabled="suggesting" @change="pickTable(($event.target as HTMLSelectElement).value)">
-        <option value="" disabled>Choose a table</option>
-        <option v-for="table in withCurrent(tableNames, mainTable(source))" :key="table" :value="table">{{ table }}</option>
-      </select>
+      <SelectMenu
+        :model-value="mainTable(source)"
+        :groups="tableSelectGroups(state.tables, mainTable(source))"
+        :disabled="suggesting"
+        placeholder="Choose a table"
+        @update:model-value="pickTable"
+      />
     </label>
     <p v-if="error" class="error">{{ error }}</p>
 
@@ -76,34 +85,34 @@ function setVsTable(field: "address" | "city", table: string) {
       <p class="hint">A VS dump: the address comes from <code>Adresse</code>, the town from <code>Ort</code>.</p>
       <label class="row">
         <span class="label">Adresse</span>
-        <select :value="source.address" @change="setVsTable('address', ($event.target as HTMLSelectElement).value)">
-          <option value="" disabled>Choose a table</option>
-          <option v-for="table in withCurrent(tableNames, source.address)" :key="table" :value="table">{{ table }}</option>
-        </select>
+        <SelectMenu
+          :model-value="source.address"
+          :groups="tableSelectGroups(state.tables, source.address)"
+          placeholder="Choose a table"
+          @update:model-value="(table) => setVsTable('address', table)"
+        />
       </label>
       <label class="row">
         <span class="label">Ort</span>
-        <select :value="source.city" @change="setVsTable('city', ($event.target as HTMLSelectElement).value)">
-          <option value="" disabled>Choose a table</option>
-          <option v-for="table in withCurrent(tableNames, source.city)" :key="table" :value="table">{{ table }}</option>
-        </select>
+        <SelectMenu
+          :model-value="source.city"
+          :groups="tableSelectGroups(state.tables, source.city)"
+          placeholder="Choose a table"
+          @update:model-value="(table) => setVsTable('city', table)"
+        />
       </label>
     </template>
 
     <template v-else-if="source?.kind === 'flat'">
       <label v-for="{ field, label, optional } in flatFields" :key="field" class="row">
         <span class="label">{{ label }}</span>
-        <select
-          :value="source.columns[field]"
-          :class="{ missing: !optional && !source.columns[field] }"
-          @change="setColumn(field, ($event.target as HTMLSelectElement).value || null)"
-        >
-          <option v-if="optional" value="">none</option>
-          <option v-else value="" disabled>Choose a column</option>
-          <option v-for="column in withCurrent(columnsOf(source.table), source.columns[field])" :key="column" :value="column">
-            {{ column }}
-          </option>
-        </select>
+        <SelectMenu
+          :model-value="source.columns[field] ?? (optional ? '' : null)"
+          :options="columnOptions(source.table, source.columns[field], optional)"
+          :invalid="!optional && !source.columns[field]"
+          placeholder="Choose a column"
+          @update:model-value="(column) => setColumn(field, column || null)"
+        />
       </label>
     </template>
   </div>
@@ -112,44 +121,32 @@ function setVsTable(field: "address" | "city", table: string) {
 <style scoped>
 .theater-source {
   display: grid;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 
 .row {
   display: grid;
   grid-template-columns: 100px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
 }
 
 .label {
-  color: var(--text-2);
+  color: var(--ink-subtle);
   font-weight: 500;
 }
 
-select {
-  height: 28px;
-  min-width: 0;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
-}
-
-select.missing {
-  border-color: var(--warn);
-}
 
 .hint {
   margin: 0;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--ink-tertiary);
+  font-size: var(--text-caption);
 }
 
 .error {
   margin: 0;
   color: var(--bad);
-  font-size: 12px;
+  font-size: var(--text-caption);
   overflow-wrap: anywhere;
 }
 </style>

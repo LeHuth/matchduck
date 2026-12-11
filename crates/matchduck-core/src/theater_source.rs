@@ -114,11 +114,15 @@ impl TheaterSource {
                         Some(column) => Ok(text(&format!("t.{}", column_named(found, column)?))),
                     }
                 };
+                let postal_code = match columns.postal_code.as_deref().map(str::trim) {
+                    None | Some("") => optional(&None)?,
+                    Some(column) => postal_code_text(found, column, "t")?,
+                };
                 let values = [
                     required(&columns.id, "cinema ID")?,
                     required(&columns.name, "cinema name")?,
                     optional(&columns.street)?,
-                    optional(&columns.postal_code)?,
+                    postal_code,
                     optional(&columns.city)?,
                     required(&columns.ffa, "FFA number")?,
                 ];
@@ -143,7 +147,7 @@ impl TheaterSource {
                     text(&t("TheaterID")?),
                     text(&t("Theater")?),
                     text(&a("Strasse")?),
-                    text(&a("PLZ")?),
+                    postal_code_text(address, "PLZ", "a")?,
                     text(&o("Ort")?),
                     text(&t("FFANr")?),
                 ];
@@ -281,6 +285,20 @@ pub(crate) fn text(column: &str) -> String {
     format!("nullif(trim(CAST({column} AS VARCHAR), {WHITESPACE}), '')")
 }
 
+/// The postal code column as [`text`]. A column that a file import typed as a whole number has
+/// lost the leading zero of the German codes 01000 to 09999, so a 4-digit number gets it back.
+fn postal_code_text(table: &Table, column: &str, alias: &str) -> Result<String> {
+    let name = format!("{alias}.{}", column_named(table, column)?);
+    let data_type = table.column(column).map(|found| found.data_type.to_ascii_uppercase());
+    let whole_number = data_type.is_some_and(|data_type| data_type.ends_with("INT") || data_type == "INTEGER");
+    if !whole_number {
+        return Ok(text(&name));
+    }
+    Ok(format!(
+        "CASE WHEN {name} BETWEEN 1000 AND 9999 THEN '0' || CAST({name} AS VARCHAR) ELSE CAST({name} AS VARCHAR) END"
+    ))
+}
+
 fn select_list(values: &[String; 6]) -> String {
     values
         .iter()
@@ -382,6 +400,36 @@ mod tests {
             [
                 "10 | Gloria | Bolzstr. 4 | ∅ | Stuttgart | 1005",
                 "11 | Ohne | ∅ | ∅ | Ulm | -",
+            ]
+        );
+    }
+
+    #[test]
+    fn select_sql_gives_a_postal_code_imported_as_a_number_its_leading_zero_back() {
+        let (connection, catalog) = database(
+            "CREATE TABLE openair (nr VARCHAR, name VARCHAR, plz INTEGER); \
+             INSERT INTO openair VALUES ('1000001', 'Filmnächte', 9456), ('1000002', 'Mainlände', 97246), ('1000003', 'Ohne', NULL);",
+        );
+        let source = TheaterSource::Flat {
+            table: "openair".to_owned(),
+            columns: FlatColumns {
+                id: "nr".to_owned(),
+                name: "name".to_owned(),
+                ffa: "nr".to_owned(),
+                street: None,
+                postal_code: Some("PLZ".to_owned()),
+                city: None,
+            },
+        };
+
+        let sql = source.select_sql(&catalog).unwrap();
+
+        assert_eq!(
+            rows(&connection, &sql),
+            [
+                "1000001 | Filmnächte | ∅ | 09456 | ∅ | 1000001",
+                "1000002 | Mainlände | ∅ | 97246 | ∅ | 1000002",
+                "1000003 | Ohne | ∅ | ∅ | ∅ | 1000003",
             ]
         );
     }

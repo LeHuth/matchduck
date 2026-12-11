@@ -1,9 +1,9 @@
 //! The export: the files a person runs against the customer's MSSQL database. A T-SQL
 //! script sets the numbers of `matchduck_fill_result`, an undo script resets them, and a
 //! `;`-separated report says per theater what happened, and a fourth file lists the conflicts
-//! of `matchduck_fill_conflicts`. Every `UPDATE` of the fill script
-//! changes a row only while its number is 0 or NULL, so it holds even if the customer's
-//! database changed after the dump.
+//! of `matchduck_fill_conflicts`; a fifth file is the customer's decisions file. Every
+//! `UPDATE` of the fill script changes a row only while its number is 0 or NULL, so it holds
+//! even if the customer's database changed after the dump.
 
 use std::collections::HashMap;
 use std::fs;
@@ -14,6 +14,7 @@ use duckdb::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::quote_identifier;
+use crate::decisions_file;
 use crate::error::{Error, Result};
 use crate::file_import::sanitize_name;
 use crate::fill::{
@@ -57,6 +58,8 @@ pub struct ExportResult {
     pub report: PathBuf,
     /// The rows of `matchduck_fill_conflicts` for the customer; only a header when there are none.
     pub conflicts: PathBuf,
+    /// The customer's decisions file, as [`decisions_file::save`] writes it.
+    pub decisions: PathBuf,
     /// All fills, the assistant's unconfirmed ones included.
     pub filled: u64,
     /// Fills the assistant accepted and no person confirmed.
@@ -150,8 +153,8 @@ pub fn preview(connection: &Connection, store: &FillStore, customer: &str, targe
     fill_script(&run, &names(target)?, Utc::now().naive_utc())
 }
 
-/// Writes the fill script, the undo script, the report, and the conflicts into `directory`, replacing
-/// files of the same name.
+/// Writes the fill script, the undo script, the report, the conflicts, and the decisions file into
+/// `directory`, replacing files of the same name.
 pub fn export(
     connection: &Connection,
     store: &FillStore,
@@ -166,13 +169,15 @@ pub fn export(
         )));
     }
     let run = read_run(connection, store, customer)?;
-    let files = files(&run, &names(target)?, Utc::now().naive_utc())?;
+    let now = Utc::now();
+    let files = files(&run, &names(target)?, now.naive_utc())?;
     let path = |suffix: &str| directory.join(format!("{}{suffix}", files.stem));
     let result = ExportResult {
         script: path(".sql"),
         undo_script: path("_undo.sql"),
         report: path("_report.csv"),
         conflicts: path("_conflicts.csv"),
+        decisions: path("_decisions.json"),
         filled: count(&run, Outcome::FilledAuto)
             + count(&run, Outcome::FilledManual)
             + count(&run, Outcome::FilledAssistant),
@@ -191,6 +196,8 @@ pub fn export(
     ] {
         fs::write(path, format!("{BOM}{text}")).map_err(Error::io(format!("writing {}", path.display())))?;
     }
+    let index = store.position(customer).ok_or_else(|| fill::no_customer(customer))?;
+    decisions_file::save(connection, &store.customers[index], &result.decisions, now)?;
     Ok(result)
 }
 
@@ -311,7 +318,8 @@ fn reference(row: &FillRow, outcome: Outcome, written: Option<u32>) -> Option<us
     };
     match outcome {
         Outcome::FilledAuto | Outcome::FilledManual | Outcome::FilledAssistant => with(written),
-        Outcome::ReviewOpen | Outcome::Rejected => with(row.proposed_ffa),
+        Outcome::ReviewOpen => with(suggested(row).or(row.proposed_ffa)),
+        Outcome::Rejected => with(row.proposed_ffa),
         Outcome::Kept => with(row.current_ffa),
         Outcome::Differs => row
             .candidates
@@ -605,6 +613,14 @@ fn how_filled(theater: &Theater) -> String {
     }
 }
 
+/// The number the assistant suggests for a theater in the review, if any.
+fn suggested(row: &FillRow) -> Option<u32> {
+    match row.decision.as_ref().map(|decided| &decided.decision) {
+        Some(Decision::Suggest { ffa_nr }) => Some(*ffa_nr),
+        _ => None,
+    }
+}
+
 fn by_assistant(theater: &Theater) -> bool {
     theater.row.decision.as_ref().is_some_and(|decided| decided.by == DecidedBy::Assistant)
 }
@@ -651,6 +667,13 @@ fn report(run: &Run) -> String {
             Outcome::FilledManual => joined("Accepted in the review.", row.reason.as_deref()),
             Outcome::Rejected if assistant => joined("Rejected by the assistant.", row.reason.as_deref()),
             Outcome::Rejected => joined("Rejected in the review.", row.reason.as_deref()),
+            Outcome::ReviewOpen => match suggested(row) {
+                Some(ffa_nr) => joined(
+                    &format!("The assistant suggests {ffa_nr}; a person decides."),
+                    row.reason.as_deref(),
+                ),
+                None => row.reason.clone().unwrap_or_default(),
+            },
             _ => row.reason.clone().unwrap_or_default(),
         };
         let decided = row.decision.as_ref();
@@ -868,8 +891,8 @@ SELECT @filled AS filled, @skipped AS skipped, 2 AS expected;
 COMMIT TRANSACTION;
 
 -- Differences between this database and the reference. Nothing was changed.
--- 108 Cineplex, Deutschhausstr. 32, 35037 Marburg: The theater has 6001, but the reference has it only for other cinemas: SHARC has it for Capitol, Biegenstr. 8, Marburg.
--- 113 Linden-Theater, Lindenstraße 16, 50226 Frechen: SHARC has 1513 for Linden-Theater, Lindenstr. 16, Frechen, which looks like the same cinema; the theater has 15130.
+-- 108 Cineplex, Deutschhausstr. 32, 35037 Marburg: The customer has 6001, but the reference has it only for other cinemas: SHARC has it for Capitol, Biegenstr. 8, Marburg.
+-- 113 Linden-Theater, Lindenstraße 16, 50226 Frechen: SHARC has 1513 for Linden-Theater, Lindenstr. 16, Frechen, which looks like the same cinema; the customer has 15130.
 "
         .replace("RAN_AT", &ran_at)
         .replace('\n', "\r\n");
@@ -920,7 +943,7 @@ COMMIT TRANSACTION;
         let update = statements(script).into_iter().find(|statement| statement.contains("[TheaterID] = 103")).unwrap();
         assert!(update.ends_with("AND NOT EXISTS (SELECT 1 FROM [dbo].[Theater] WHERE [FFANr] = 2002)"), "{update}");
         assert!(update.contains("AND ([FFANr] = 0 OR [FFANr] IS NULL)"));
-        assert!(line("-- 108 ").ends_with(" Assessment (person): the theater's number looks right."), "{}", line("-- 108 "));
+        assert!(line("-- 108 ").ends_with(" Assessment (person): the customer's number looks right."), "{}", line("-- 108 "));
         assert!(
             line("-- 113 ").ends_with(" Assessment (assistant): the reference looks right. Typing slip: one digit too many."),
             "{}",
@@ -953,7 +976,7 @@ COMMIT TRANSACTION;
         decisions.insert("113".into(), Decided::by_person(Decision::Accept { ffa_nr: 1513 }));
         mirror_decisions(&connection, &store.customers[0]).unwrap();
         connection
-            .execute_batch("INSERT INTO matchduck_fill_decisions VALUES ('TOBIS', '114', 'accept', 4321, 'person', NULL, true)")
+            .execute_batch("INSERT INTO matchduck_fill_decisions VALUES ('TOBIS', '114', 'accept', 4321, 'person', NULL, true, NULL)")
             .unwrap();
 
         let files = built(&connection, &store, &ExportTarget::default());
@@ -1178,7 +1201,7 @@ COMMIT TRANSACTION;
         assert_eq!(
             row("113"),
             "113;Linden-Theater;Lindenstraße 16;50226;Frechen;15130;15130;differs;\"SHARC has 1513 for Linden-Theater, \
-             Lindenstr. 16, Frechen, which looks like the same cinema; the theater has 15130.\";SHARC;12;Linden-Theater;\
+             Lindenstr. 16, Frechen, which looks like the same cinema; the customer has 15130.\";SHARC;12;Linden-Theater;\
              Lindenstr. 16;Frechen;1,00;;;;;"
         );
         assert!(row("105").starts_with("105;Capitol;Marktstr. 1;89073;Ulm;;;review_open;\"Several cinemas match: "), "{}", row("105"));
@@ -1278,13 +1301,13 @@ COMMIT TRANSACTION;
             lines[1..],
             [
                 format!(
-                    "TOBIS;108;Cineplex;Deutschhausstr. 32;35037;Marburg;6001{}The theater has 6001, but the reference has \
+                    "TOBIS;108;Cineplex;Deutschhausstr. 32;35037;Marburg;6001{}The customer has 6001, but the reference has \
                      it only for other cinemas: SHARC has it for Capitol, Biegenstr. 8, Marburg.;;;;",
                     ";".repeat(10)
                 ),
                 "TOBIS;113;Linden-Theater;Lindenstraße 16;50226;Frechen;15130;1513;SHARC;12;Linden-Theater;Lindenstr. 16;;\
                  Frechen;same;single;\"SHARC has 1513 for Linden-Theater, Lindenstr. 16, Frechen, which looks like the \
-                 same cinema; the theater has 15130.\";theaterRight;;person;yes"
+                 same cinema; the customer has 15130.\";theaterRight;;person;yes"
                     .to_owned(),
             ]
         );

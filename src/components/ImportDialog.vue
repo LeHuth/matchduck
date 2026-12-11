@@ -69,8 +69,8 @@ function fileName(path: string): string {
 <style scoped>
 .field {
   display: grid;
-  gap: 4px;
-  margin-bottom: 12px;
+  gap: var(--space-xxs);
+  margin-bottom: var(--space-sm);
 }
 
 .label {
@@ -78,25 +78,25 @@ function fileName(path: string): string {
 }
 
 input {
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  height: var(--control-height);
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
 }
 
 input:focus {
   outline: none;
-  border-color: var(--focus);
+  border-color: var(--hairline-strong);
 }
 
 .hint {
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--ink-tertiary);
+  font-size: var(--text-caption);
 }
 
 .files {
   display: grid;
-  gap: 4px;
+  gap: var(--space-xxs);
   max-height: 260px;
   margin: 0;
   padding: 0;
@@ -107,7 +107,7 @@ input:focus {
 .files li {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-xs);
   min-width: 0;
 }
 
@@ -119,7 +119,7 @@ input:focus {
 
 .error {
   color: var(--bad);
-  font-size: 12px;
+  font-size: var(--text-caption);
   overflow-wrap: anywhere;
 }
 
@@ -130,9 +130,9 @@ input:focus {
 
 .tag {
   flex: none;
-  padding: 0 6px;
-  border-radius: 999px;
-  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-caption);
 }
 
 .tag.warn {
@@ -150,7 +150,7 @@ input:focus {
 }
 
 .note {
-  margin: 10px 0 0;
-  font-size: 12px;
+  margin: var(--space-sm) 0 0;
+  font-size: var(--text-caption);
 }
 </style>

@@ -14,10 +14,12 @@ pub enum Error {
     },
     #[error("{0}")]
     DuckDb(#[from] duckdb::Error),
-    #[error("{path} is not valid JSON: {source}")]
+    #[error("{path} is not valid JSON: {source}. {advice}")]
     InvalidJsonFile {
         path: PathBuf,
         source: serde_json::Error,
+        /// What to do: restore the newest backup, named with its time, or correct the file.
+        advice: String,
     },
     #[error(
         "the foreign keys between {0} point at each other in a circle; remove one of them with SQL"

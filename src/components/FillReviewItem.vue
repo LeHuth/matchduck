@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Check, Info, Undo2 } from "lucide-vue-next";
+import { Bot, Check, Info, Undo2 } from "lucide-vue-next";
+import CopyHandle from "./CopyHandle.vue";
 import FillNumberField from "./FillNumberField.vue";
 import { confirmFill, decideFill, openFillDetails, state } from "../store";
 import type { FillCandidate, FillDecision, FillRow, FillVerdict } from "../types";
 
-/** One theater in the review: its record above its candidates, field by field, with the decision. */
+/** One theater in the review: its record next to its candidates, each a card, with the decision. */
 const props = defineProps<{ row: FillRow; customer: string }>();
 
 const verdicts: Record<FillVerdict, string> = {
@@ -20,14 +21,25 @@ const busy = ref(false);
 const error = ref<string | null>(null);
 
 const accepted = computed(() => (props.row.decision?.kind === "accept" ? props.row.decision.ffaNr : null));
+/** The assistant's suggestion: a number it may not accept, waiting for a person's Accept. */
+const suggested = computed(() => (props.row.decision?.kind === "suggest" ? props.row.decision.ffaNr : null));
 /** The assistant's decision that no person confirmed; deciding the row yourself replaces it. */
 const assistantOpen = computed(() => props.row.decision?.by === "assistant" && !props.row.decision.confirmed);
 const decidable = computed(() => !props.row.decision || assistantOpen.value);
-const decidedBy = computed(() => {
+/** Who decided what, in words: "AI suggests 1361", "Accepted 1361". */
+const decisionHeadline = computed(() => {
   const decision = props.row.decision;
-  if (!decision) return null;
-  if (decision.by === "person") return "person";
-  return decision.confirmed ? "assistant, confirmed" : "assistant";
+  if (!decision) return "";
+  const byAssistant = decision.by === "assistant";
+  if (decision.kind === "suggest") return `AI suggests ${decision.ffaNr}`;
+  if (decision.kind === "accept") return byAssistant ? `AI accepted ${decision.ffaNr}` : `Accepted ${decision.ffaNr}`;
+  return byAssistant ? "AI left it without a number" : "Left without a number";
+});
+const decisionStatus = computed(() => {
+  const decision = props.row.decision;
+  if (!decision) return "";
+  if (decision.by === "person") return "by a person";
+  return decision.confirmed ? "confirmed by a person" : "waiting for you";
 });
 function inUseWarning(ffaNr: number) {
   const ids = props.row.numberHolders;
@@ -35,7 +47,8 @@ function inUseWarning(ffaNr: number) {
   return ids.length > 1 ? `Theaters ${ids.join(", ")} already have ${ffaNr}.` : `Theater ${ids[0]} already has ${ffaNr}.`;
 }
 const inUse = (ffaNr: number) => props.row.numberInUse && ffaNr === props.row.proposedFfa;
-const town = (postalCode: string, city: string) => [postalCode, city].filter(Boolean).join(" ");
+const place = (record: { street: string; postalCode: string; city: string }) =>
+  [record.street, [record.postalCode, record.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 const candidateKey = (candidate: FillCandidate) => `${candidate.source}|${candidate.id}|${candidate.ffaNr}`;
 
 async function decide(decision: FillDecision | { kind: "clear" }) {
@@ -58,79 +71,59 @@ function accept(ffaNr: number) {
 </script>
 
 <template>
-  <li class="review-item" :class="{ decided: row.decision, current: state.fill.details?.theaterId === row.theaterId }">
+  <li class="item-card" :class="{ current: state.fill.details?.theaterId === row.theaterId }">
     <div class="item-head">
       <span class="strong">{{ row.name || "no name" }}</span>
       <span class="mono muted">ID {{ row.theaterId }}</span>
-      <button class="pill" title="The theater's and the candidates' full rows" @click="openFillDetails(row.theaterId)">
-        <Info :size="13" /> Details
-      </button>
-      <span class="spacer" />
-      <template v-if="row.decision">
-        <span class="tag" :class="{ open: assistantOpen }">{{ decidedBy }}</span>
-        <span class="decision">{{ accepted !== null ? `Accepted ${accepted}` : "Left without a number" }}</span>
-        <button v-if="assistantOpen" class="pill" :disabled="busy" @click="confirm"><Check :size="13" /> Confirm</button>
-        <button class="pill" :disabled="busy" @click="decide({ kind: 'clear' })"><Undo2 :size="13" /> Undo</button>
-      </template>
     </div>
-    <p v-if="row.decision?.note" class="assistant-note">{{ row.decision.note }}</p>
     <p v-if="row.reason" class="reason muted">{{ row.reason }}</p>
 
-    <table class="compare">
-      <thead>
-        <tr>
-          <th class="col-who" />
-          <th class="col-ffa number">FFA</th>
-          <th>Name</th>
-          <th>Street</th>
-          <th class="col-town town">Town</th>
-          <th class="col-match">Match</th>
-          <th class="col-action" />
-        </tr>
-      </thead>
-      <tbody>
-        <tr class="own">
-          <td class="who">{{ customer }}</td>
-          <td class="number mono muted">{{ accepted ?? "none" }}</td>
-          <td>{{ row.name }}</td>
-          <td>
-            {{ row.street }}<span class="inline-town">{{ town(row.postalCode, row.city) }}</span>
-          </td>
-          <td class="town">{{ town(row.postalCode, row.city) }}</td>
-          <td />
-          <td />
-        </tr>
-        <tr v-for="candidate in row.candidates" :key="candidateKey(candidate)" :class="{ chosen: accepted === candidate.ffaNr }">
-          <td class="who">
-            {{ candidate.source }}
-            <span class="mono muted source-id">{{ candidate.id }}</span>
-          </td>
-          <td class="number mono ffa">{{ candidate.ffaNr }}</td>
-          <td><span :class="{ differs: candidate.verdict === 'sameAddress' }">{{ candidate.name }}</span></td>
-          <td>
-            <span :class="{ differs: candidate.verdict === 'sameName' }">{{ candidate.street }}</span>
-            <span class="inline-town">{{ town(candidate.postalCode, candidate.city) }}</span>
-          </td>
-          <td class="town">{{ town(candidate.postalCode, candidate.city) }}</td>
-          <td class="match">
-            <span :title="`Score ${candidate.score.toFixed(2)}`">{{ verdicts[candidate.verdict] }}</span>
-            <span v-if="candidate.numberStatus === 'disputed'" class="warn">number disputed</span>
-            <span v-if="inUse(candidate.ffaNr)" class="warn">number in use</span>
-          </td>
-          <td class="action">
-            <button
-              v-if="decidable && accepted !== candidate.ffaNr"
-              class="pill"
-              :disabled="busy || confirming === candidate.ffaNr"
-              :title="inUse(candidate.ffaNr) ? inUseWarning(candidate.ffaNr) : undefined"
-              @click="accept(candidate.ffaNr)"
-            >
-              Accept
-            </button>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+    <div class="sides">
+      <div class="side own">
+        <div class="side-head">
+          <span class="side-source">{{ customer }}</span>
+          <span class="spacer" />
+          <span class="mono side-ffa" :class="{ muted: accepted === null }">{{ accepted ?? "none" }}</span>
+        </div>
+        <div>{{ row.name || "no name" }}</div>
+        <div class="muted">{{ place(row) || "no address" }}</div>
+      </div>
+      <div
+        v-for="candidate in row.candidates"
+        :key="candidateKey(candidate)"
+        class="side"
+        :class="{ right: accepted === candidate.ffaNr || suggested === candidate.ffaNr }"
+      >
+        <div class="side-head">
+          <span class="side-source">{{ candidate.source }}</span>
+          <span class="mono muted">ID {{ candidate.id }}</span>
+          <span class="spacer" />
+          <span class="mono side-ffa">{{ candidate.ffaNr }}</span>
+        </div>
+        <div><span :class="{ differs: candidate.verdict === 'sameAddress' }">{{ candidate.name || "no name" }}</span></div>
+        <div class="muted">
+          <span :class="{ differs: candidate.verdict === 'sameName' }">{{ place(candidate) || "no address" }}</span>
+        </div>
+        <div class="side-foot">
+          <span class="match" :title="`Score ${candidate.score.toFixed(2)}`">{{ verdicts[candidate.verdict] }}</span>
+          <span v-if="candidate.numberStatus === 'disputed'" class="warn">number disputed</span>
+          <span v-if="inUse(candidate.ffaNr)" class="warn">number in use</span>
+          <span v-if="suggested === candidate.ffaNr" class="suggestion"><Bot :size="13" /> AI suggests this one</span>
+          <span class="spacer" />
+          <button
+            v-if="decidable && accepted !== candidate.ffaNr"
+            class="pill"
+            :disabled="busy || confirming === candidate.ffaNr"
+            :title="inUse(candidate.ffaNr) ? inUseWarning(candidate.ffaNr) : undefined"
+            @click="accept(candidate.ffaNr)"
+          >
+            Accept
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <p v-if="row.decision?.note" class="item-note">{{ row.decision.note }}</p>
 
     <div v-if="confirming !== null" class="confirm">
       <span class="warn">{{ inUseWarning(confirming) }} Give it to this theater as well?</span>
@@ -139,10 +132,34 @@ function accept(ffaNr: number) {
       <button class="pill" @click="confirming = null">Cancel</button>
     </div>
 
-    <div v-if="decidable" class="item-foot">
-      <FillNumberField :disabled="busy" @accept="accept" />
-      <button v-if="!row.decision || accepted !== null" class="pill" :disabled="busy" @click="decide({ kind: 'reject' })">
-        No number
+    <div class="item-foot">
+      <template v-if="decidable">
+        <FillNumberField :disabled="busy" @accept="accept" />
+        <button v-if="row.decision?.kind !== 'reject'" class="pill" :disabled="busy" @click="decide({ kind: 'reject' })">
+          No number
+        </button>
+      </template>
+      <template v-if="row.decision">
+        <Bot v-if="row.decision.by === 'assistant'" :size="15" class="decision-icon" />
+        <span class="decision">{{ decisionHeadline }}</span>
+        <span class="muted">{{ decisionStatus }}</span>
+        <button v-if="assistantOpen && suggested === null" class="pill active" :disabled="busy" @click="confirm">
+          <Check :size="13" /> Confirm
+        </button>
+        <button
+          v-if="suggested === null"
+          class="icon-button"
+          title="Undo the decision; the theater is open again"
+          :disabled="busy"
+          @click="decide({ kind: 'clear' })"
+        >
+          <Undo2 :size="13" />
+        </button>
+      </template>
+      <span class="spacer" />
+      <CopyHandle :label="`${customer} ${row.theaterId}`" :text="`matchduck review item ${customer} ${row.theaterId}`" />
+      <button class="pill" title="The theater's and the candidates' full rows" @click="openFillDetails(row.theaterId)">
+        <Info :size="13" /> Details
       </button>
     </div>
     <p v-if="error" class="error">{{ error }}</p>
@@ -150,148 +167,69 @@ function accept(ffaNr: number) {
 </template>
 
 <style scoped>
-.review-item {
-  display: grid;
-  gap: 6px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.review-item:last-child {
-  border-bottom: 0;
-}
-
-.review-item.current {
-  background: var(--band);
-}
-
+/* Card, sides, note, and foot: the .item-card classes in styles.css. */
 .item-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-height: 28px;
+  align-items: baseline;
+  gap: var(--space-xs);
+}
+
+.strong,
+.decision {
+  font-weight: 500;
 }
 
 .spacer {
   flex: 1;
 }
 
-.strong {
-  font-weight: 500;
-}
-
-.decision {
-  font-weight: 500;
-}
-
-.assistant-note {
-  padding: 4px 10px;
-  border-left: 2px solid var(--border);
-  overflow-wrap: anywhere;
-}
-
-p {
-  margin: 0;
-}
-
 .reason {
-  font-size: 12px;
+  font-size: var(--text-caption);
   overflow-wrap: anywhere;
 }
 
-.compare {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
+/* The customer's own record: outlined, so it doesn't read as one more candidate. */
+.side.own {
+  border-color: var(--hairline-strong);
+  background: var(--surface-1);
 }
 
-.col-who {
-  width: 112px;
+.current .side.own {
+  background: var(--surface-2);
 }
 
-.col-ffa {
-  width: 66px;
-}
-
-.col-town {
-  width: 22%;
-}
-
-.col-match {
-  width: 150px;
-}
-
-.col-action {
-  width: 84px;
-}
-
-.inline-town {
-  display: none;
-}
-
-.compare th,
-.compare td {
-  padding: 4px 8px;
-  text-align: left;
-  vertical-align: top;
-}
-
-.compare th {
-  color: var(--text-3);
-  font-size: 11.5px;
-  font-weight: 500;
-}
-
-.compare td {
-  border-top: 1px solid var(--border);
-  overflow-wrap: anywhere;
-}
-
-.compare tr.own td {
-  background: var(--band);
-  border-top: 0;
-}
-
-.compare tr.chosen td {
-  background: var(--selected);
-}
-
-.compare .number {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.who {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-/* On its own line, so a long source name can't push the ID into the FFA column. */
-.source-id {
-  display: block;
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.ffa {
-  font-weight: 500;
-}
-
+/* What differs from the theater's record. */
 .differs {
-  padding: 0 3px;
-  margin: 0 -3px;
-  border-radius: 3px;
+  padding: 0 var(--space-xxs);
+  margin: 0 calc(-1 * var(--space-xxs));
+  border-radius: var(--radius-xs);
   background: var(--warn-band);
 }
 
-.match span {
-  display: block;
-  font-size: 12px;
+.side-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xxs) var(--space-xs);
+  margin-top: var(--space-xs);
+  font-size: var(--text-caption);
 }
 
-.action {
-  text-align: right;
+.match {
+  color: var(--ink-subtle);
+}
+
+.suggestion {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xxs);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.decision-icon {
+  color: var(--ink-subtle);
 }
 
 .warn {
@@ -302,38 +240,15 @@ p {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: var(--radius);
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-md);
   background: var(--warn-band);
-}
-
-.item-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-/* Beside the 244 px sidebar, the town moves under the street. */
-@media (max-width: 1080px) {
-  .compare .town {
-    display: none;
-  }
-
-  .inline-town {
-    display: block;
-    color: var(--text-2);
-  }
-
-  .col-match {
-    width: 120px;
-  }
 }
 
 .error {
   color: var(--bad);
-  font-size: 12px;
+  font-size: var(--text-caption);
   overflow-wrap: anywhere;
 }
 </style>

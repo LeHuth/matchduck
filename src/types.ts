@@ -6,6 +6,12 @@ export interface Status {
   shareDatabase: boolean;
   mcpUrl: string | null;
   mcpToken: string | null;
+  /** The second folder that every backup is copied to, such as a network share. */
+  backupFolder: string | null;
+  /** UTC, as `2026-12-11T14:11:00Z`; null before the first backup. */
+  lastBackupAt: string | null;
+  /** One sentence on the last backup that failed. */
+  backupProblem: string | null;
 }
 
 export interface QueryResult {
@@ -143,6 +149,16 @@ export type TheaterSource =
   | { kind: "flat"; table: string; columns: FlatColumns }
   | { kind: "vs"; theater: string; address: string; city: string };
 
+/** A note for the assistant, which keeps no memory between sessions. */
+export interface KnowledgeEntry {
+  id: number;
+  topic: string;
+  text: string;
+  by: DecidedBy;
+  /** UTC, minutes. */
+  at: string;
+}
+
 export interface ReferenceSource {
   name: string;
   tables: TheaterSource[];
@@ -170,7 +186,20 @@ export interface IssueSide {
   ffa: string;
 }
 
+/** aRight: a's row is right and b's wrong; bothRight: neither row is wrong. */
+export type IssueVerdict = "aRight" | "bRight" | "bothRight" | "unclear";
+
+/** A person's settles the difference; the assistant's changes nothing until a person confirms it. */
+export interface IssueAssessment {
+  verdict: IssueVerdict;
+  note: string | null;
+  by: DecidedBy;
+  confirmed: boolean;
+}
+
 export interface ReferenceIssue {
+  /** Names the difference in the commands. */
+  key: string;
   kind: ReferenceIssueKind;
   /** Null for invalidNumber and cinemaDisputed. */
   ffaNr: number | null;
@@ -178,6 +207,20 @@ export interface ReferenceIssue {
   a: IssueSide;
   /** Null for invalidNumber and unusualNumber. */
   b: IssueSide | null;
+  /** A confirmed assessment settled it: its own, or one that found a side's row wrong. */
+  settled: boolean;
+  assessment: IssueAssessment | null;
+}
+
+/** What helps to assess one difference. */
+export interface ReferenceIssueDetails {
+  issue: ReferenceIssue;
+  /** The side's rows, per table of its source that has the cinema. */
+  a: DetailSourceRows[];
+  b: DetailSourceRows[];
+  numbers: DetailNumber[];
+  /** Reference rows with another number that look like the cinema of a side. */
+  related: (IssueSide & { side: "a" | "b"; relation: "same" | "sameAddress" | "sameName" })[];
 }
 
 export interface ReferenceOverview {
@@ -191,10 +234,19 @@ export type FillStatus = "hasNumber" | "differs" | "auto" | "review" | "none" | 
 
 export type FillDecision = { kind: "accept"; ffaNr: number } | { kind: "reject" };
 
+/** The assistant's choice where it may not accept a number; never exported, a person accepts it or not. */
+export type FillSuggestion = { kind: "suggest"; ffaNr: number };
+
 export type DecidedBy = "person" | "assistant";
 
 /** A stored decision. The assistant's counts at once and stays unconfirmed until a person confirms it. */
-export type FillRowDecision = FillDecision & { by: DecidedBy; note: string | null; confirmed: boolean };
+export type FillRowDecision = (FillDecision | FillSuggestion) & {
+  by: DecidedBy;
+  note: string | null;
+  confirmed: boolean;
+  /** UTC, when it was decided or confirmed; null for older decisions. */
+  at: string | null;
+};
 
 /** theaterRight: the theater's own number looks right; referenceRight: the reference's does. */
 export type AssessmentVerdict = "theaterRight" | "referenceRight" | "unclear";
@@ -205,6 +257,7 @@ export interface FillAssessment {
   note: string | null;
   by: DecidedBy;
   confirmed: boolean;
+  at: string | null;
 }
 
 export interface FillCounts {
@@ -224,8 +277,10 @@ export interface FillCounts {
   toFill: number;
   /** Of toFill, the numbers the assistant accepted and no person confirmed. */
   toFillAssistant: number;
-  /** The assistant's unconfirmed decisions on review rows. */
+  /** The assistant's unconfirmed decisions on review rows, without its suggestions. */
   assistantDecisions: number;
+  /** The assistant's suggestions on review rows, waiting for a person to accept them or not. */
+  assistantSuggestions: number;
   /** The assistant's unconfirmed assessments of current differences. */
   assistantAssessments: number;
   /** Assessments of current differences. */
@@ -247,6 +302,10 @@ export interface FillCustomer {
   ranAt: string | null;
   /** Set when the customer's tables are missing; the counts are then from the last run. */
   problem: string | null;
+  /** Set when the reference changed since the last run. */
+  outdated: string | null;
+  /** Equal for two runs that read the same theaters and decided them alike; null before the first run. */
+  runStamp: string | null;
   counts: FillCounts;
   check: FillCheck;
 }
@@ -284,6 +343,8 @@ export interface FillRow {
   decision: FillRowDecision | null;
   assessment: FillAssessment | null;
   candidates: FillCandidate[];
+  /** For a differs theater: the reference rows that have its own number, outside the customer's own table. */
+  referenceHolders: IssueSide[];
 }
 
 /** One table's part of a source row: column and value, NULL, empty text, and binary values left out. */
@@ -307,8 +368,20 @@ export interface DetailNumber {
   /** Null when the reference no longer has the number. */
   status: "confirmed" | "single" | "disputed" | null;
   /** Every reference row with the number. */
-  holders: IssueSide[];
-  issues: { kind: ReferenceIssueKind; detail: string }[];
+  holders: DetailCinema[];
+  issues: {
+    key: string;
+    kind: ReferenceIssueKind;
+    detail: string;
+    /** False for a difference about one row, which can't be assessed. */
+    betweenTwoCinemas: boolean;
+    assessment: IssueAssessment | null;
+  }[];
+}
+
+/** A reference row with its rows in every table of its source, such as SHARC's hall sheet. */
+export interface DetailCinema extends IssueSide {
+  rows: DetailSourceRows[];
 }
 
 export interface DetailNearMiss {
@@ -321,6 +394,14 @@ export interface DetailNearMiss {
   city: string;
   nameScore: number;
   streetScore: number;
+  /** Its rows in every table of its source. */
+  rows: DetailSourceRows[];
+}
+
+/** One sentence on what stands out in the rows of a theater's details. */
+export interface DetailFact {
+  kind: "hallNumbers" | "sharedIdentifier" | "numberElsewhere" | "sourceNote";
+  text: string;
 }
 
 export interface DetailOtherTheater {
@@ -330,8 +411,10 @@ export interface DetailOtherTheater {
   postalCode: string;
   city: string;
   currentFfa: number | null;
+  /** The number the run or an accepted decision gives it. */
+  getsFfa: number | null;
   status: FillStatus;
-  relation: "candidateNumber" | "same" | "sameAddress";
+  relation: "candidateNumber" | "getsCandidateNumber" | "same" | "sameAddress";
 }
 
 /** The context of one theater of the fill, for reading before a decision. */
@@ -345,6 +428,9 @@ export interface FillDetails {
   numbers: DetailNumber[];
   nearMisses: DetailNearMiss[];
   otherTheaters: DetailOtherTheater[];
+  facts: DetailFact[];
+  /** The keys of the open differences that dispute a candidate's number. */
+  blocking: string[];
 }
 
 /** Where the export writes; defaults dbo.Theater, TheaterID, FFANr. */
@@ -361,6 +447,8 @@ export interface ExportResult {
   report: string;
   /** The rows of the view matchduck_fill_conflicts for the customer. */
   conflicts: string;
+  /** The customer's decisions file. */
+  decisions: string;
   /** All fills, the assistant's unconfirmed ones included. */
   filled: number;
   /** Fills the assistant accepted and no person confirmed. */
@@ -370,4 +458,144 @@ export interface ExportResult {
   rejected: number;
   noMatch: number;
   closed: number;
+}
+
+/** A copy of `fill.json` or `reference.json` in the data folder's `backups`. */
+export interface Backup {
+  name: string;
+  kind: "fill" | "reference";
+  /** UTC, as `2026-12-11T14:11:00Z`. */
+  savedAt: string;
+  /** Customers in a fill backup, sources in a reference backup. */
+  customers: number;
+  /** Decisions and assessments in a fill backup, assessments in a reference backup. */
+  decisions: number;
+}
+
+/** What `saveDecisions` wrote. */
+export interface SavedDecisions {
+  file: string;
+  decisions: number;
+  assessments: number;
+}
+
+/** preview changes nothing; fileWins replaces a local entry with the file's; keepMine adds only where there is none. */
+export type LoadMode = "preview" | "fileWins" | "keepMine";
+
+export interface LoadCounts {
+  inFile: number;
+  new: number;
+  /** Equal to the local entry, apart from its time. */
+  same: number;
+  conflicts: number;
+  skipped: number;
+}
+
+/** An entry of a file that wasn't added, with the reason. */
+export interface SkippedEntry {
+  theaterId: string;
+  what: "decision" | "assessment";
+  reason: string;
+}
+
+/** A theater whose number in the script differs from the file's. */
+export interface ResultDifference {
+  theaterId: string;
+  name: string;
+  inFile: number | null;
+  here: number | null;
+}
+
+export interface LoadReport {
+  customer: string;
+  savedAt: string;
+  mode: LoadMode;
+  decisions: LoadCounts;
+  assessments: LoadCounts;
+  skipped: SkippedEntry[];
+  /** One sentence each, when the app version, the reference, or the run differs from the file's. */
+  warnings: string[];
+  /** For a preview, as they would be after fileWins. */
+  resultDifferences: ResultDifference[];
+  customerSummary: FillCustomer;
+}
+
+// Task 10 (transfer.rs): the reference file and the customer package, coded against the brief.
+
+export type TransferKind = "matchduckReference" | "matchduckCustomer";
+
+export interface TransferTable {
+  name: string;
+  rows: number;
+}
+
+export interface ReferenceManifest {
+  kind: "matchduckReference";
+  format: number;
+  appVersion: string;
+  createdAt: string;
+  referenceStamp: string | null;
+  numbers: { confirmed: number; single: number; disputed: number };
+  tables: TransferTable[];
+}
+
+export interface CustomerManifest {
+  kind: "matchduckCustomer";
+  format: number;
+  appVersion: string;
+  createdAt: string;
+  /** The customer's entry of fill.json. */
+  customer: { name: string; decisions?: Record<string, unknown>; assessments?: Record<string, unknown> };
+  referenceStamp: string | null;
+  runStamp: string | null;
+  counts: Partial<FillCounts>;
+  tables: TransferTable[];
+}
+
+/** What `inspectTransferFile` finds in a file; it changes nothing. */
+export interface TransferPreview {
+  kind: TransferKind;
+  createdAt: string;
+  appVersion: string;
+  tables: (TransferTable & { replaces: boolean })[];
+  /** Reference file: what this app has now and loses. */
+  replacesReference: { sources: string[]; assessments: number } | null;
+  /** Reference file: the sources it brings. */
+  sources: string[];
+  /** Customer package. */
+  customer: string | null;
+  counts: FillCounts | null;
+  /** Decisions and assessments. */
+  decisionsInFile: number;
+  /** Customer package: the decisions and assessments the customer has here; they are kept. */
+  decisionsHere: number;
+  warnings: string[];
+}
+
+export interface TransferResult {
+  kind: TransferKind;
+  warnings: string[];
+  reference: ReferenceOverview | null;
+  /** Reference file: customers whose run is outdated now. */
+  outdatedCustomers: string[];
+  customer: FillCustomer | null;
+  /** Customer package: the manifest's decisions that weren't added. */
+  skipped: SkippedEntry[];
+}
+
+// End of task 10.
+
+/** One choice of a SelectMenu. `hint` is shown dimmed after the label, `title` on hover. */
+export interface SelectOption {
+  value: string;
+  label: string;
+  hint?: string;
+  title?: string;
+  disabled?: boolean;
+}
+
+/** A headed section of a SelectMenu's list. */
+export interface SelectGroup {
+  label: string;
+  options: SelectOption[];
 }

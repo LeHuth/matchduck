@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from "vue";
 import { Grid3x3 } from "lucide-vue-next";
+import SelectMenu from "./SelectMenu.vue";
 import { addToMatrix, state } from "../store";
 import type { CustomerSource, MatchSpec } from "../types";
 
 const props = defineProps<{ match: MatchSpec }>();
 
 const columnsOf = (table: string) => state.tables.find((candidate) => candidate.name === table)?.columns ?? [];
+const columnOptions = (table: string) => columnsOf(table).map((column) => ({ value: column.name, label: column.name }));
 const sourcePrefix = (table: string) => table.split("_")[0] ?? table;
 /** The first column whose name fits, so the usual exports need no picking. */
 const guessColumn = (table: string, pattern: RegExp) =>
@@ -58,17 +60,16 @@ function swapSides() {
     <div class="fields">
       <span class="label">SHARC</span>
       <span class="mono table" :title="sharcTable">{{ sharcTable }}</span>
-      <select v-model="source.sharcIdColumn">
-        <option value="" disabled>Kino ID column</option>
-        <option v-for="column in columnsOf(sharcTable)" :key="column.name">{{ column.name }}</option>
-      </select>
+      <SelectMenu v-model="source.sharcIdColumn" :options="columnOptions(sharcTable)" placeholder="Kino ID column" label="Kino ID column" />
 
       <span class="label">Customer</span>
       <span class="mono table" :title="customerTable">{{ customerTable }}</span>
-      <select v-model="source.customerIdColumn">
-        <option value="" disabled>Theater ID column</option>
-        <option v-for="column in columnsOf(customerTable)" :key="column.name">{{ column.name }}</option>
-      </select>
+      <SelectMenu
+        v-model="source.customerIdColumn"
+        :options="columnOptions(customerTable)"
+        placeholder="Theater ID column"
+        label="Theater ID column"
+      />
 
       <span class="label">Name</span>
       <input v-model="source.customer" class="name" placeholder="e.g. Tobis" spellcheck="false" />
@@ -91,11 +92,11 @@ function swapSides() {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
-  gap: 8px 10px;
+  gap: var(--space-xs) var(--space-sm);
 }
 
 .label {
-  color: var(--text-2);
+  color: var(--ink-subtle);
   font-weight: 500;
 }
 
@@ -105,30 +106,33 @@ function swapSides() {
   white-space: nowrap;
 }
 
-select,
-.name {
-  height: 28px;
+.select {
   min-width: 0;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
+}
+
+.name {
+  height: var(--control-height);
+  min-width: 0;
+  padding: 0 var(--space-xs);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
 }
 
 .name:focus {
   outline: none;
-  border-color: var(--focus);
+  border-color: var(--hairline-strong);
 }
 
 .actions {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-top: 12px;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
 }
 
 .actions .muted {
   flex: 1;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 </style>

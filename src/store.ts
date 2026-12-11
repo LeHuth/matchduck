@@ -1,7 +1,9 @@
 import { computed, reactive } from "vue";
-import { api } from "./api";
+import { api, onCommandError } from "./api";
+import { teamFileKind } from "./pickFiles";
 import type {
   AssessmentVerdict,
+  Backup,
   CustomerSource,
   ExportResult,
   ExportTarget,
@@ -12,9 +14,12 @@ import type {
   FillStatus,
   ImportOutcome,
   ImportPlan,
+  LoadReport,
   MatchSpec,
   MatrixOverview,
   QueryResult,
+  IssueVerdict,
+  ReferenceIssueDetails,
   ReferenceOverview,
   ReferenceSource,
   Relation,
@@ -22,9 +27,28 @@ import type {
   Status,
   TableInfo,
   TheaterSource,
+  TransferPreview,
+  TransferResult,
 } from "./types";
 
 export type Page = "query" | "reference" | "fill" | "matrix" | "start" | "table" | "relations";
+
+/** A team file in its dialog: a reference file or customer package (transfer), or a decisions file. */
+export type TeamFile = { path: string; busy: boolean; error: string | null } & (
+  | { kind: "transfer"; preview: TransferPreview }
+  | { kind: "decisions"; preview: LoadReport }
+);
+
+/** What opening a team file did. */
+export type TeamReport = { kind: "transfer"; result: TransferResult } | { kind: "decisions"; report: LoadReport };
+
+/** What a button that writes a team file did: the file it wrote, or the error. */
+export interface Written {
+  file: string | null;
+  error: string | null;
+  /** One sentence on what the file holds. */
+  detail?: string;
+}
 
 export const state = reactive({
   page: "query" as Page,
@@ -55,8 +79,12 @@ export const state = reactive({
   reference: { sources: [], numbers: { total: 0, confirmed: 0, single: 0, disputed: 0 }, issues: [] } as ReferenceOverview,
   /** A reference command runs; it rebuilds the reference tables. */
   changingReference: false,
+  /** The difference whose details dialog is open, and what loading them gave. */
+  referenceDetails: null as { key: string; data: ReferenceIssueDetails | null; error: string | null } | null,
   /** Tables imported in this session since the reference source that reads them was last loaded. */
   reimportedTables: [] as string[],
+  /** The assistant's change count as last seen; components that show its work reload when it moves. */
+  assistantChanges: 0,
   /** The Fill page: the customers with their last run, and the rows of the selected one. */
   fill: {
     customers: [] as FillCustomer[],
@@ -73,15 +101,67 @@ export const state = reactive({
     exported: null as ExportResult | null,
     /** The theater whose details dialog is open, and what loading them gave. */
     details: null as { theaterId: string; data: FillDetails | null; error: string | null } | null,
+    /** The review is shown one theater at a time in the whole window, without the rest of the app. */
+    focus: false,
   },
+  /** The team file waiting in its dialog; nothing changes until it is confirmed. */
+  teamFile: null as TeamFile | null,
+  /** What opening the last team file did, shown on its page until dismissed. */
+  teamReport: null as TeamReport | null,
+  /** A team file is read, written, or opened, or a backup restored. */
+  teamWorking: false,
+  /** fill.json or reference.json isn't valid JSON; the message names the newest backup. */
+  brokenFile: null as { kind: Backup["kind"]; message: string } | null,
+});
+
+const BROKEN_FILE = /(?:^|[\\/])(fill|reference)\.json is not valid JSON: /;
+
+onCommandError((message) => {
+  const broken = BROKEN_FILE.exec(message);
+  if (broken) state.brokenFile = { kind: broken[1] as Backup["kind"], message };
 });
 
 export const selectedTable = computed(() =>
   state.page === "table" ? (state.tables.find((table) => table.name === state.selectedTable) ?? null) : null,
 );
 
+const ASSISTANT_POLL_MS = 2000;
+let assistantChangesSeen: number | null = null;
+
+/** Reloads the page shown when the assistant changed something over MCP since the last look. */
+async function pollAssistantChanges() {
+  if (document.hidden) return;
+  let changes: number;
+  try {
+    changes = await api.assistantChanges();
+  } catch {
+    return; // The next poll tries again; a lasting problem shows in the page's own commands.
+  }
+  const changed = assistantChangesSeen !== null && changes !== assistantChangesSeen;
+  assistantChangesSeen = changes;
+  if (!changed) return;
+  state.assistantChanges = changes;
+  try {
+    // The Fill page shows the reference's disputes too, in Focus mode.
+    if (state.page === "fill") await reloadFill();
+    if ((state.page === "fill" || state.page === "reference") && !state.changingReference) await refreshReference();
+  } catch (error) {
+    state.notice = errorMessage(error);
+  }
+}
+
+/** Shows the assistant's decisions, assessments, and notes as they come, without a Reload. */
+export function watchAssistantChanges() {
+  setInterval(() => void pollAssistantChanges(), ASSISTANT_POLL_MS);
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** `2026-12-11T14:11:00Z` as `2026-12-11 14:11:00 UTC`. */
+export function utcTime(at: string): string {
+  return `${at.slice(0, 10)} ${at.slice(11, 19)} UTC`;
 }
 
 export function showTable(name: string) {
@@ -309,6 +389,29 @@ async function changeReference(change: () => Promise<ReferenceOverview>): Promis
   }
 }
 
+/** A person's assessment of a difference, which settles it; null removes the stored one. */
+export const assessReferenceIssue = (key: string, verdict: IssueVerdict | null) =>
+  changeReference(() => api.assessReferenceIssue(key, verdict));
+
+/** Confirms the assistant's assessments of these differences, or with null of all, which settles them. */
+export const confirmReferenceAssessments = (keys: string[] | null) =>
+  changeReference(() => api.confirmReferenceAssessments(keys));
+
+/** Opens the details dialog of a difference and loads them; a late answer for another one is dropped. */
+export async function openReferenceDetails(key: string) {
+  state.referenceDetails = { key, data: null, error: null };
+  try {
+    const data = await api.referenceIssueDetails(key);
+    if (state.referenceDetails?.key === key) state.referenceDetails.data = data;
+  } catch (error) {
+    if (state.referenceDetails?.key === key) state.referenceDetails.error = errorMessage(error);
+  }
+}
+
+export function closeReferenceDetails() {
+  state.referenceDetails = null;
+}
+
 /** Adds or replaces a source and loads its rows; the dialog shows the error itself. */
 export async function setReferenceSource(source: ReferenceSource): Promise<string | null> {
   const error = await changeReference(() => api.setReferenceSource(source));
@@ -434,6 +537,9 @@ function putFillRow(result: { row: FillRow; customer: FillCustomer }) {
   fill.preview = null;
 }
 
+/** A review theater a person still has to look at: undecided, or decided only by the assistant. */
+export const awaitsPerson = (row: FillRow) => !row.decision || (row.decision.by === "assistant" && !row.decision.confirmed);
+
 /** Stores a person's decision for a theater of the selected customer; returns the error, or null. */
 export async function decideFill(theaterId: string, decision: FillDecision | { kind: "clear" }): Promise<string | null> {
   const customer = state.fill.selected;
@@ -473,7 +579,7 @@ export async function confirmFill(theaterIds?: string[]): Promise<string | null>
     for (const rows of Object.values(fill.rows)) {
       for (const row of rows ?? []) {
         if (!theaterIds.includes(row.theaterId)) continue;
-        if (row.decision?.by === "assistant") row.decision.confirmed = true;
+        if (row.decision?.by === "assistant" && row.decision.kind !== "suggest") row.decision.confirmed = true;
         if (row.assessment?.by === "assistant") row.assessment.confirmed = true;
       }
     }
@@ -500,6 +606,16 @@ export async function openFillDetails(theaterId: string) {
 
 export function closeFillDetails() {
   state.fill.details = null;
+}
+
+export function openFillFocus() {
+  state.fill.details = null;
+  state.fill.focus = true;
+}
+
+export function closeFillFocus() {
+  state.fill.details = null;
+  state.fill.focus = false;
 }
 
 export async function removeFillCustomer(name: string) {
@@ -536,4 +652,183 @@ export async function exportFill(directory: string): Promise<string | null> {
   } catch (error) {
     return errorMessage(error);
   }
+}
+
+/** Opens a dropped team file, or the import dialog for everything else. */
+export async function openDroppedFiles(paths: string[]) {
+  if (!paths.some((path) => teamFileKind(path))) return startImport(paths);
+  if (paths.length > 1) {
+    state.notice =
+      "matchduck opens one reference file, customer package, or decisions file at a time. Drop it on its own, and " +
+      "the files to import separately.";
+    return;
+  }
+  await openTeamFile(paths[0]);
+}
+
+/** Shows what opening a team file would do; nothing changes until `confirmTeamFile`. */
+export async function openTeamFile(path: string) {
+  const kind = teamFileKind(path);
+  if (!kind) {
+    state.notice =
+      "matchduck opens reference files and customer packages (.matchduck) and decisions files (.json). To import a " +
+      "table, click Import files instead.";
+    return;
+  }
+  if (state.teamWorking) return;
+  state.teamWorking = true;
+  state.notice = null;
+  try {
+    state.teamFile =
+      kind === "transfer"
+        ? { kind, path, busy: false, error: null, preview: await api.inspectTransferFile(path) }
+        : { kind, path, busy: false, error: null, preview: await api.loadDecisions(path, "preview") };
+  } catch (error) {
+    state.notice = errorMessage(error);
+  } finally {
+    state.teamWorking = false;
+  }
+}
+
+export function cancelTeamFile() {
+  if (!state.teamFile?.busy) state.teamFile = null;
+}
+
+/** Opens the team file of the dialog, then shows its page with the report: the reference, or the customer on Fill. */
+export async function confirmTeamFile(mode: "fileWins" | "keepMine" = "fileWins") {
+  const pending = state.teamFile;
+  if (!pending || pending.busy) return;
+  pending.busy = true;
+  pending.error = null;
+  state.teamWorking = true;
+  let report: TeamReport;
+  try {
+    report =
+      pending.kind === "transfer"
+        ? { kind: "transfer", result: await api.openTransferFile(pending.path) }
+        : { kind: "decisions", report: await api.loadDecisions(pending.path, mode) };
+  } catch (error) {
+    pending.busy = false;
+    pending.error = errorMessage(error);
+    state.teamWorking = false;
+    return;
+  }
+  state.teamFile = null;
+  state.teamReport = report;
+  try {
+    if (report.kind === "decisions") {
+      await showFillCustomer(report.report.customerSummary.customer);
+    } else if (report.result.customer) {
+      await refreshTables();
+      await showFillCustomer(report.result.customer.customer);
+    } else {
+      await refreshTables();
+      if (report.result.reference) state.reference = report.result.reference;
+      else await refreshReference();
+      markLoaded(state.reference.sources);
+      state.page = "reference";
+    }
+    await refreshStatus();
+  } catch (error) {
+    state.notice = errorMessage(error);
+  } finally {
+    state.teamWorking = false;
+  }
+}
+
+/** The page that shows a team file's report. */
+export function teamReportPage(report: TeamReport): Page {
+  return report.kind === "transfer" && !report.result.customer ? "reference" : "fill";
+}
+
+async function showFillCustomer(name: string) {
+  const fill = state.fill;
+  fill.customers = await api.fillOverview();
+  const known = fill.customers.find((customer) => customer.customer.toLowerCase() === name.toLowerCase());
+  selectFillCustomer(known?.customer ?? fill.customers[0]?.customer ?? null);
+  fill.focus = false;
+  state.page = "fill";
+}
+
+async function writeTeamFile(write: () => Promise<Written>): Promise<Written> {
+  if (state.teamWorking) return { file: null, error: "matchduck is still writing or opening another file." };
+  state.teamWorking = true;
+  try {
+    return await write();
+  } catch (error) {
+    return { file: null, error: errorMessage(error) };
+  } finally {
+    state.teamWorking = false;
+  }
+}
+
+/** Writes the reference file, with the sources' tables and the settled differences, into `directory`. */
+export const saveReferenceFile = (directory: string) =>
+  writeTeamFile(async () => {
+    const { file, manifest } = await api.exportReference(directory);
+    const tables = manifest.tables.length;
+    return { file, error: null, detail: `It holds ${tables} ${tables === 1 ? "table" : "tables"} and the settled differences.` };
+  });
+
+/** Writes the selected customer's package: its tables, its fill definition, and its decisions so far. */
+export const createPackage = (directory: string) =>
+  writeTeamFile(async () => {
+    const customer = state.fill.selected ?? "";
+    const { file, manifest } = await api.createPackage(customer, directory);
+    const decisions = Object.keys(manifest.customer.decisions ?? {}).length;
+    const assessments = Object.keys(manifest.customer.assessments ?? {}).length;
+    const plural = (count: number, one: string, several: string) => `${count.toLocaleString()} ${count === 1 ? one : several}`;
+    return {
+      file,
+      error: null,
+      detail: `It holds ${plural(decisions, "decision", "decisions")} and ${plural(assessments, "assessment", "assessments")}.`,
+    };
+  });
+
+/** Writes the selected customer's decisions file, as every export does. */
+export const saveDecisions = (directory: string) =>
+  writeTeamFile(async () => {
+    const saved = await api.saveDecisions(state.fill.selected ?? "", directory);
+    const plural = (count: number, one: string, several: string) => `${count.toLocaleString()} ${count === 1 ? one : several}`;
+    return {
+      file: saved.file,
+      error: null,
+      detail: `It holds ${plural(saved.decisions, "decision", "decisions")} and ${plural(saved.assessments, "assessment", "assessments")}.`,
+    };
+  });
+
+/** Copies every backup to `folder` as well, or with null stops it. */
+export async function setBackupFolder(folder: string | null) {
+  try {
+    state.status = await api.setBackupFolder(folder);
+  } catch (error) {
+    state.notice = errorMessage(error);
+  }
+}
+
+export const listBackups = () => api.listBackups();
+
+/** Puts a backup in place of its file and loads what it holds; returns the error, or null. */
+export async function restoreBackup(backup: Backup): Promise<string | null> {
+  if (state.teamWorking) return "matchduck is still writing or opening another file.";
+  state.teamWorking = true;
+  try {
+    await api.restoreBackup(backup.name);
+  } catch (error) {
+    return errorMessage(error);
+  } finally {
+    state.teamWorking = false;
+  }
+  if (state.brokenFile?.kind === backup.kind) state.brokenFile = null;
+  state.notice =
+    (backup.kind === "fill" ? `The decisions of ${utcTime(backup.savedAt)} are back.` : `The reference of ${utcTime(backup.savedAt)} is back.`) +
+    " matchduck kept the file it replaced, in case you need it.";
+  try {
+    await refreshStatus();
+    if (backup.kind === "fill") await refreshFill();
+    else await refreshReference();
+  } catch (error) {
+    state.notice = errorMessage(error);
+  }
+  return null;
 }

@@ -34,19 +34,19 @@ function accept() {
 .number-field {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 
 input {
   width: 110px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  height: var(--control-height);
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
 }
 
 input:focus {
   outline: none;
-  border-color: var(--focus);
+  border-color: var(--hairline-strong);
 }
 </style>

@@ -78,8 +78,8 @@ async function save() {
 <style scoped>
 .field {
   display: grid;
-  gap: 4px;
-  margin-bottom: 12px;
+  gap: var(--space-xxs);
+  margin-bottom: var(--space-sm);
 }
 
 .label {
@@ -87,47 +87,47 @@ async function save() {
 }
 
 input {
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  height: var(--control-height);
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
 }
 
 input:focus {
   outline: none;
-  border-color: var(--focus);
+  border-color: var(--hairline-strong);
 }
 
 .hint {
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--ink-tertiary);
+  font-size: var(--text-caption);
 }
 
 .table-form {
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
+  padding: var(--space-sm) 0;
+  border-top: 1px solid var(--hairline);
 }
 
 .table-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 28px;
-  margin-bottom: 4px;
+  min-height: var(--control-height);
+  margin-bottom: var(--space-xxs);
 }
 
 .more {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
+  gap: var(--space-sm);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--hairline);
 }
 
 .error {
-  margin: 10px 0 0;
+  margin: var(--space-sm) 0 0;
   color: var(--bad);
-  font-size: 12px;
+  font-size: var(--text-caption);
   overflow-wrap: anywhere;
 }
 </style>

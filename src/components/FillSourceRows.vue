@@ -49,12 +49,12 @@ function shown(value: unknown): string {
 
 <style scoped>
 p {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-xs);
   overflow-wrap: anywhere;
 }
 
 .note {
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .warn {
@@ -62,7 +62,7 @@ p {
 }
 
 .source-row + .source-row {
-  margin-top: 10px;
+  margin-top: var(--space-sm);
 }
 
 .fields {
@@ -72,20 +72,20 @@ p {
 }
 
 .fields + .fields {
-  margin-top: 6px;
+  margin-top: var(--space-xs);
 }
 
 caption {
-  padding: 0 0 2px;
+  padding: 0 0 var(--space-xxs);
   text-align: left;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   overflow-wrap: anywhere;
 }
 
 .fields th,
 .fields td {
-  padding: 3px 8px;
-  border-top: 1px solid var(--border);
+  padding: var(--space-xxs) var(--space-xs);
+  border-top: 1px solid var(--hairline);
   text-align: left;
   vertical-align: top;
   overflow-wrap: anywhere;
@@ -93,7 +93,7 @@ caption {
 
 .fields th {
   width: 36%;
-  color: var(--text-2);
+  color: var(--ink-subtle);
   font-weight: 400;
 }
 
@@ -102,11 +102,11 @@ caption {
 }
 
 .fields tr.deciding th {
-  color: var(--text-1);
+  color: var(--ink);
   font-weight: 500;
 }
 
 .fields tr.deciding td {
-  background: var(--band);
+  background: var(--surface-2);
 }
 </style>

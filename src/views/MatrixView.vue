@@ -132,19 +132,20 @@ watch(() => state.matrix, loadMatrix, { immediate: true });
 <style scoped>
 .matrix {
   display: grid;
-  gap: 12px;
+  gap: var(--space-sm);
   min-width: 0;
 }
 
 h1 {
-  margin: 0 0 4px;
-  font-size: 18px;
+  margin: 0 0 var(--space-xxs);
+  font-size: var(--text-card-title);
+  letter-spacing: -0.4px;
   font-weight: 500;
 }
 
 h2 {
-  margin: 8px 0 4px;
-  font-size: 13px;
+  margin: var(--space-xs) 0 var(--space-xxs);
+  font-size: var(--text-body-sm);
   font-weight: 500;
 }
 
@@ -159,14 +160,14 @@ p {
 
 .list th,
 .list td {
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-xxs) var(--space-xs);
+  border-bottom: 1px solid var(--hairline);
   text-align: left;
 }
 
 .list th {
-  color: var(--text-2);
-  font-size: 12px;
+  color: var(--ink-subtle);
+  font-size: var(--text-caption);
   font-weight: 500;
 }
 
@@ -194,10 +195,10 @@ p {
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 
 .group + .group {
-  margin-top: 8px;
+  margin-top: var(--space-xs);
 }
 </style>

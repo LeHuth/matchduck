@@ -201,3 +201,37 @@ sentences for the root README.
    fills, and the self-check to report almost no wrong fills.
 1. Export. Check by reading the script that every `UPDATE` carries the
    `FFANr = 0` guard and that no theater with a number appears in an `UPDATE`.
+
+## Second round: data in and out (tasks 8 to 11)
+
+The fill works on one machine. These tasks let a coordinator hand customers to
+several ops users and get their work back, and make every decision
+recoverable. Read [the decision](../decisions/data-in-out.md) first: it says
+what was chosen, what was measured, and what stays open.
+
+Three files travel between machines:
+
+| File | Contents | Made by | Opened by |
+| --- | --- | --- | --- |
+| Reference file (`.matchduck`) | The reference sources' tables, their definitions, the settled differences | coordinator, once | everyone |
+| Customer package (`.matchduck`) | One customer's tables, its fill definition, decisions made so far | coordinator, per customer | the ops user who has that customer |
+| Decisions file (`.json`) | One customer's decisions, assessments, and the numbers the script sets | ops user, with every export | coordinator, and the ops user to restore |
+
+| # | Task | Depends on | Touches |
+| --- | --- | --- | --- |
+| 8 | [Safety net for decisions](08-safety-net.md) | none | `matchduck-core` |
+| 9 | [Decisions file](09-decisions-file.md) | 8 | `matchduck-core` |
+| 10 | [Reference file and customer package](10-transfer-files.md) | 9 | `matchduck-core` |
+| 11 | [Team files in the UI, guide, restore drill](11-team-ui.md) | 8, 9, contract of 10 | `src/`, `docs/guide.md`, `README.md` |
+
+Tasks 8, 9, and 10 compile the same crate, so they run one after the other.
+Task 11 can start with task 10 and ends with the restore drill, after it.
+
+Everything above still holds, with two changes:
+
+- The project is a git repository now. The rule stays: never commit or push.
+- `target/` can hold a build from another machine, which doesn't run here and
+  which a build from here would replace. Build into your own folder:
+  `CARGO_TARGET_DIR=SCRATCH_FOLDER/target cargo build -p dev-server`. Ask the
+  person who started you before the first build; DuckDB compiles for several
+  minutes.

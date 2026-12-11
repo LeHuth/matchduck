@@ -19,10 +19,33 @@ export async function pickDataFiles(): Promise<string[]> {
   return picked ?? [];
 }
 
-/** Native folder picker in Tauri; in a browser, a path typed in, as the dev server sees it. */
-export async function pickDirectory(): Promise<string | null> {
+/** The reference file and the customer package (`.matchduck`), and the decisions file (`.json`). */
+export function teamFileKind(path: string): "transfer" | "decisions" | null {
+  const extension = path.split(".").pop()?.toLowerCase();
+  if (extension === "matchduck") return "transfer";
+  if (extension === "json") return "decisions";
+  return null;
+}
+
+/** Native picker for one team file in Tauri; in a browser, a path typed in, as the dev server sees it. */
+export async function pickTeamFile(): Promise<string | null> {
   if (!isTauri) {
-    const typed = window.prompt("Folder to write the files to, as seen by the dev server:");
+    const typed = window.prompt(
+      "Path to a reference file or customer package (.matchduck), or a decisions file (.json), as seen by the dev server:",
+    );
+    return typed?.trim() || null;
+  }
+  return await open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: "Reference files, customer packages, and decisions files", extensions: ["matchduck", "json"] }],
+  });
+}
+
+/** Native folder picker in Tauri; in a browser, a path typed in, as the dev server sees it. */
+export async function pickDirectory(prompt = "Folder to write the files to, as seen by the dev server:"): Promise<string | null> {
+  if (!isTauri) {
+    const typed = window.prompt(prompt);
     return typed?.trim() || null;
   }
   return await open({ directory: true, multiple: false });

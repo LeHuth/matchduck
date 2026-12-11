@@ -77,14 +77,14 @@ const rows = computed(() =>
 <style scoped>
 .table-view {
   display: grid;
-  gap: 12px;
+  gap: var(--space-sm);
   max-width: 760px;
 }
 
 header {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  gap: var(--space-sm);
 }
 
 .spacer {
@@ -94,10 +94,10 @@ header {
 .confirm {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border: 1px solid #f0d2d0;
-  border-radius: 8px;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--bad-border);
+  border-radius: var(--radius-md);
   background: var(--bad-band);
 }
 
@@ -107,7 +107,8 @@ header {
 
 h1 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--text-card-title);
+  letter-spacing: -0.4px;
   font-weight: 500;
 }
 
@@ -118,14 +119,14 @@ table {
 
 th,
 td {
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-xxs) var(--space-xs);
+  border-bottom: 1px solid var(--hairline);
   text-align: left;
 }
 
 th {
-  color: var(--text-2);
-  font-size: 12px;
+  color: var(--ink-subtle);
+  font-size: var(--text-caption);
   font-weight: 500;
 }
 
@@ -138,21 +139,21 @@ tbody tr:last-child td {
   border: 0;
   background: none;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--text-caption);
   text-decoration: underline;
-  text-decoration-color: var(--text-3);
+  text-decoration-color: var(--ink-tertiary);
   text-underline-offset: 2px;
 }
 
 .no-key {
-  margin-left: 6px;
+  margin-left: var(--space-xs);
   color: var(--warn);
-  font-size: 11.5px;
+  font-size: var(--text-caption);
 }
 
 .position {
   width: 40px;
-  color: var(--text-3);
+  color: var(--ink-tertiary);
   font-variant-numeric: tabular-nums;
 }
 </style>

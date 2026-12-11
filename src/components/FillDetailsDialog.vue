@@ -1,9 +1,19 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, reactive, watch } from "vue";
+import { ChevronRight } from "lucide-vue-next";
 import ModalDialog from "./ModalDialog.vue";
 import FillSourceRows from "./FillSourceRows.vue";
+import NumberHolders from "./NumberHolders.vue";
 import { closeFillDetails, state } from "../store";
-import type { DetailOtherTheater, FillRow, FillStatus, FillVerdict, ReferenceIssueKind } from "../types";
+import type {
+  DetailFact,
+  DetailNearMiss,
+  DetailOtherTheater,
+  FillRow,
+  FillStatus,
+  FillVerdict,
+  ReferenceIssueKind,
+} from "../types";
 
 defineProps<{ docked?: boolean }>();
 
@@ -30,8 +40,15 @@ const statuses: Record<FillStatus, string> = {
 };
 const relations: Record<DetailOtherTheater["relation"], string> = {
   candidateNumber: "has a candidate's number",
+  getsCandidateNumber: "gets a candidate's number",
   same: "same cinema",
   sameAddress: "same address, other name",
+};
+const factKinds: Record<DetailFact["kind"], string> = {
+  hallNumbers: "hall numbers",
+  sharedIdentifier: "same record",
+  numberElsewhere: "other town",
+  sourceNote: "note",
 };
 const issueKinds: Record<ReferenceIssueKind, string> = {
   invalidNumber: "invalid number",
@@ -45,9 +62,22 @@ const town = (postalCode: string, city: string) => [postalCode, city].filter(Boo
 const address = (place: { street: string; postalCode: string; city: string }) =>
   [place.street, town(place.postalCode, place.city)].filter(Boolean).join(", ");
 const by = (decided: { by: string; confirmed: boolean }) =>
-  decided.by === "person" ? "person" : decided.confirmed ? "assistant, confirmed" : "assistant";
+  decided.by === "person" ? "person" : decided.confirmed ? "AI, confirmed" : "AI";
 const decisionText = (row: FillRow) =>
-  row.decision?.kind === "accept" ? `Accepted ${row.decision.ffaNr}` : "Left without a number";
+  row.decision?.kind === "accept"
+    ? `Accepted ${row.decision.ffaNr}`
+    : row.decision?.kind === "suggest"
+      ? `Suggests ${row.decision.ffaNr}`
+      : "Left without a number";
+
+/** The near misses whose rows are open; all start closed, also for the next theater. */
+const openMisses = reactive(new Set<string>());
+watch(() => details.value?.theaterId, () => openMisses.clear());
+const missKey = (miss: DetailNearMiss) => `${miss.source}|${miss.id}|${miss.ffaNr}`;
+function toggleMiss(miss: DetailNearMiss) {
+  const key = missKey(miss);
+  if (!openMisses.delete(key)) openMisses.add(key);
+}
 </script>
 
 <template>
@@ -56,6 +86,15 @@ const decisionText = (row: FillRow) =>
     <p v-else-if="!data" class="muted">Loading…</p>
 
     <div v-else class="details">
+      <section v-if="data.facts.length">
+        <h3>What stands out</h3>
+        <ul class="facts">
+          <li v-for="(fact, index) in data.facts" :key="index">
+            <span class="tag">{{ factKinds[fact.kind] }}</span> {{ fact.text }}
+          </li>
+        </ul>
+      </section>
+
       <section>
         <h3>Theater</h3>
         <p>
@@ -94,25 +133,12 @@ const decisionText = (row: FillRow) =>
 
       <section v-if="data.numbers.length">
         <h3>Who else has the number</h3>
-        <div v-for="number in data.numbers" :key="number.ffaNr" class="block">
+        <div v-for="number in data.numbers" :key="`${data.theaterId}|${number.ffaNr}`" class="block">
           <p class="block-head">
             <span class="mono strong">FFA {{ number.ffaNr }}</span>
             <span :class="{ warn: number.status === 'disputed' }">{{ number.status ?? "no longer in the reference" }}</span>
           </p>
-          <div class="scroll">
-            <table v-if="number.holders.length" class="list">
-              <thead>
-                <tr><th>Source</th><th>Name</th><th>Address</th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="holder in number.holders" :key="`${holder.source}|${holder.id}`">
-                  <td>{{ holder.source }} <span class="mono muted">{{ holder.id }}</span></td>
-                  <td>{{ holder.name }}</td>
-                  <td>{{ address(holder) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <NumberHolders v-if="number.holders.length" :holders="number.holders" :shown-elsewhere="data.candidates" />
           <ul v-if="number.issues.length" class="issues">
             <li v-for="(issue, issueIndex) in number.issues" :key="issueIndex">
               <span class="tag open">{{ issueKinds[issue.kind] }}</span> {{ issue.detail }}
@@ -128,16 +154,31 @@ const decisionText = (row: FillRow) =>
         <div v-else class="scroll">
           <table class="list">
             <thead>
-              <tr><th class="number">FFA</th><th>Source</th><th>Name</th><th>Address</th><th class="number">Name, street</th></tr>
+              <tr>
+                <th class="number">FFA</th><th>Source</th><th>Name</th><th>Address</th><th class="number">Name, street</th><th />
+              </tr>
             </thead>
             <tbody>
-              <tr v-for="miss in data.nearMisses" :key="`${miss.source}|${miss.id}|${miss.ffaNr}`">
-                <td class="number mono">{{ miss.ffaNr }}</td>
-                <td>{{ miss.source }} <span class="mono muted">{{ miss.id }}</span></td>
-                <td>{{ miss.name }}</td>
-                <td>{{ address(miss) }}</td>
-                <td class="number muted">{{ miss.nameScore.toFixed(2) }}, {{ miss.streetScore.toFixed(2) }}</td>
-              </tr>
+              <template v-for="miss in data.nearMisses" :key="missKey(miss)">
+                <tr>
+                  <td class="number mono">{{ miss.ffaNr }}</td>
+                  <td>{{ miss.source }} <span class="mono muted">{{ miss.id }}</span></td>
+                  <td>{{ miss.name }}</td>
+                  <td>{{ address(miss) }}</td>
+                  <td class="number muted">{{ miss.nameScore.toFixed(2) }}, {{ miss.streetScore.toFixed(2) }}</td>
+                  <td class="toggle">
+                    <button class="disclose" :aria-expanded="openMisses.has(missKey(miss))" @click="toggleMiss(miss)">
+                      <ChevronRight :size="13" class="chevron" :class="{ open: openMisses.has(missKey(miss)) }" /> Rows
+                    </button>
+                  </td>
+                </tr>
+                <tr v-if="openMisses.has(missKey(miss))" class="rows">
+                  <td colspan="6">
+                    <p v-if="!miss.rows.length" class="muted">The source's tables have no row with this ID any more.</p>
+                    <FillSourceRows v-for="(rows, index) in miss.rows" :key="index" :rows="rows" />
+                  </td>
+                </tr>
+              </template>
             </tbody>
           </table>
         </div>
@@ -155,7 +196,10 @@ const decisionText = (row: FillRow) =>
               <tr v-for="other in data.otherTheaters" :key="other.theaterId">
                 <td>{{ other.name || "no name" }} <span class="mono muted">ID {{ other.theaterId }}</span></td>
                 <td>{{ address(other) }}</td>
-                <td class="number mono">{{ other.currentFfa ?? "" }}</td>
+                <td class="number mono">
+                  {{ other.currentFfa ?? "" }}<span v-if="other.currentFfa === null && other.getsFfa !== null" class="muted">
+                    → {{ other.getsFfa }}</span>
+                </td>
                 <td>{{ statuses[other.status] }}</td>
                 <td>{{ relations[other.relation] }}</td>
               </tr>
@@ -173,13 +217,13 @@ const decisionText = (row: FillRow) =>
 
 <style scoped>
 p {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-xs);
   overflow-wrap: anywhere;
 }
 
 .details {
   display: grid;
-  gap: 16px;
+  gap: var(--space-md);
   min-width: 0;
 }
 
@@ -188,8 +232,8 @@ section {
 }
 
 h3 {
-  margin: 0 0 6px;
-  font-size: 13px;
+  margin: 0 0 var(--space-xs);
+  font-size: var(--text-body-sm);
   font-weight: 500;
 }
 
@@ -198,7 +242,7 @@ h3 {
 }
 
 .note {
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .warn {
@@ -207,19 +251,19 @@ h3 {
 
 .error {
   color: var(--bad);
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .block {
-  padding: 8px 0;
-  border-top: 1px solid var(--border);
+  padding: var(--space-xs) 0;
+  border-top: 1px solid var(--hairline);
 }
 
 .block-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 12px;
+  gap: var(--space-xxs) var(--space-sm);
 }
 
 .scroll {
@@ -233,16 +277,16 @@ h3 {
 
 .list th,
 .list td {
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-xxs) var(--space-xs);
+  border-bottom: 1px solid var(--hairline);
   text-align: left;
   vertical-align: top;
   overflow-wrap: anywhere;
 }
 
 .list th {
-  color: var(--text-2);
-  font-size: 12px;
+  color: var(--ink-subtle);
+  font-size: var(--text-caption);
   font-weight: 500;
 }
 
@@ -256,11 +300,58 @@ h3 {
   white-space: nowrap;
 }
 
-.issues {
-  margin: 6px 0 0;
+.list .toggle {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.list tr.rows td {
+  padding: var(--space-xs) var(--space-xs) var(--space-sm) var(--space-md);
+  border-left: 2px solid var(--hairline);
+}
+
+.disclose {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xxs);
+  padding: var(--space-xxs) var(--space-xs);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink-subtle);
+  font-size: var(--text-caption);
+}
+
+.disclose:hover {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+
+.chevron {
+  transition: transform 0.12s ease;
+}
+
+.chevron.open {
+  transform: rotate(90deg);
+}
+
+.facts {
+  display: grid;
+  gap: var(--space-xxs);
+  margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+}
+
+.facts li {
+  overflow-wrap: anywhere;
+}
+
+.issues {
+  margin: var(--space-xs) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-caption);
 }
 
 .issues li {
@@ -268,6 +359,6 @@ h3 {
 }
 
 .issues li + li {
-  margin-top: 4px;
+  margin-top: var(--space-xxs);
 }
 </style>

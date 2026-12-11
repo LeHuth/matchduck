@@ -1,7 +1,8 @@
 //! The details of one theater of a fill, for the person or the assistant who decides a hard
 //! case: every column of the theater's own rows, the original rows of its candidates, who
 //! else has each candidate's number and which differences involve it, near misses in the
-//! reference, and the customer's other theaters that look related. Reads only.
+//! reference, the customer's other theaters that look related, and the facts that stand out
+//! in all of these. Reads only.
 
 use std::collections::HashSet;
 
@@ -12,11 +13,13 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::catalog::{Catalog, Column, Table, quote_identifier};
+use crate::detail_facts::{self, Fact};
 use crate::error::{Error, Result};
-use crate::fill::{self, FILL_TABLE, FillRow, FillStatus, FillStore, RUNS_TABLE};
+use crate::fill::{self, FILL_TABLE, FillRow, FillStatus, FillStore, RESULT_VIEW, RUNS_TABLE};
 use crate::matching::quote_literal;
 use crate::reference::{
-    self, ISSUES_TABLE, IssueKind, IssueSide, NUMBERS_TABLE, REFERENCE_TABLE, ReferenceStore, SOURCES_TABLE,
+    self, ISSUES_TABLE, IssueAssessment, IssueKind, IssueSide, NUMBERS_TABLE, REFERENCE_TABLE, ReferenceStore,
+    SOURCES_TABLE,
 };
 use crate::result_json;
 use crate::theater_source::{TheaterSource, column_named, table_named, text};
@@ -44,6 +47,11 @@ pub struct FillDetails {
     pub near_misses: Vec<NearMiss>,
     /// The customer's theaters that hold a candidate's number or look like the same place.
     pub other_theaters: Vec<OtherTheater>,
+    /// What stands out in the theater's rows and in those of the holders of the candidates' numbers.
+    pub facts: Vec<Fact>,
+    /// The keys of the open differences between two cinemas that dispute a candidate's number, once
+    /// each: what a review of this theater assesses besides deciding the row.
+    pub blocking: Vec<String>,
 }
 
 /// The rows of a source table with one ID.
@@ -90,15 +98,29 @@ pub struct NumberDetails {
     /// `confirmed`, `single`, or `disputed`; None when the reference no longer has the number.
     pub status: Option<String>,
     /// Every reference row with the number, sources in their order.
-    pub holders: Vec<IssueSide>,
+    pub holders: Vec<ReferenceCinema>,
     pub issues: Vec<NumberIssue>,
+}
+
+/// A reference row with its original rows in every table of its source, such as SHARC's hall sheet.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceCinema {
+    #[serde(flatten)]
+    pub cinema: IssueSide,
+    pub rows: Vec<SourceRows>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NumberIssue {
+    /// What `reference_details` and `reference_assess` take.
+    pub key: String,
     pub kind: IssueKind,
     pub detail: String,
+    /// False for a difference about one row, such as an unusual number, which can't be assessed.
+    pub between_two_cinemas: bool,
+    pub assessment: Option<IssueAssessment>,
 }
 
 #[derive(Serialize)]
@@ -113,6 +135,8 @@ pub struct NearMiss {
     pub city: String,
     pub name_score: f64,
     pub street_score: f64,
+    /// Its original rows in every table of its source.
+    pub rows: Vec<SourceRows>,
 }
 
 #[derive(Serialize)]
@@ -124,8 +148,11 @@ pub struct OtherTheater {
     pub postal_code: String,
     pub city: String,
     pub current_ffa: Option<u32>,
+    /// The number the run or an accepted decision gives it, as `matchduck_fill_result` has it.
+    pub gets_ffa: Option<u32>,
     pub status: FillStatus,
-    /// `candidateNumber`: it has a candidate's number; `same` or `sameAddress`: how it compares with the theater.
+    /// `candidateNumber`: it has a candidate's number; `getsCandidateNumber`: the run or a decision gives it
+    /// one; `same` or `sameAddress`: how it compares with the theater.
     pub relation: String,
 }
 
@@ -177,14 +204,24 @@ pub fn details(
         .collect();
     let numbers = candidate_numbers
         .iter()
-        .map(|&number| number_details(connection, reference_exists, number))
+        .map(|&number| number_details(connection, &catalog, references, reference_exists, number))
         .collect::<Result<Vec<_>>>()?;
-    let near_misses = if reference_exists {
+    let mut near_misses = if reference_exists {
         near_misses(connection, &row, definition.source.main_table(), &candidate_numbers)?
     } else {
         Vec::new()
     };
+    for miss in &mut near_misses {
+        miss.rows = cinema_rows(connection, &catalog, references, &miss.source, &miss.id);
+    }
     let other_theaters = other_theaters(connection, name, &row, &candidate_numbers)?;
+    let facts = detail_facts::facts(&theater, &row, &numbers);
+    let mut blocking: Vec<String> = Vec::new();
+    for issue in numbers.iter().flat_map(|number| &number.issues) {
+        if issue.between_two_cinemas && !blocking.contains(&issue.key) {
+            blocking.push(issue.key.clone());
+        }
+    }
     Ok(FillDetails {
         customer: name.to_owned(),
         theater_id,
@@ -194,6 +231,8 @@ pub fn details(
         numbers,
         near_misses,
         other_theaters,
+        facts,
+        blocking,
     })
 }
 
@@ -220,7 +259,7 @@ fn reference_tables_exist(connection: &Connection) -> Result<bool> {
 }
 
 /// The rows of `source` with the ID; a table or column that is gone becomes the problem text.
-fn source_rows(connection: &Connection, catalog: &Catalog, source: &TheaterSource, id: &str) -> SourceRows {
+pub(crate) fn source_rows(connection: &Connection, catalog: &Catalog, source: &TheaterSource, id: &str) -> SourceRows {
     let table = Some(source.main_table().to_owned());
     match read_rows(connection, catalog, source, id) {
         Ok((total, rows)) => SourceRows { table, total, rows, problem: None },
@@ -306,16 +345,24 @@ fn is_binary(data_type: &str) -> bool {
     data_type == "BLOB" || data_type == "BYTEA" || data_type == "VARBINARY" || data_type == "GEOMETRY"
 }
 
-/// The value as the UI gets query results; None for NULL, empty text, and binary values.
+/// The value as the UI gets query results; None for NULL, empty text, and binary values, also
+/// binary that a dump import typed as text, such as VS `TheaterChangeUID`.
 fn shown_value(value: DuckValue) -> Option<Value> {
     if matches!(value, DuckValue::Blob(_)) {
         return None;
     }
     match result_json::to_json(value) {
         Value::Null => None,
-        Value::String(written) if written.trim().is_empty() => None,
+        Value::String(written) if written.trim().is_empty() || looks_binary(&written) => None,
         value => Some(value),
     }
+}
+
+/// Control characters other than tab and line breaks, or the replacement character of bytes that
+/// weren't UTF-8: no person typed that.
+fn looks_binary(text: &str) -> bool {
+    text.chars()
+        .any(|character| character == '\u{FFFD}' || (character.is_control() && !matches!(character, '\t' | '\n' | '\r')))
 }
 
 /// The candidate's rows in the source table its reference row came from.
@@ -372,8 +419,35 @@ fn candidate_rows(
     Ok(source_rows(connection, catalog, theater_source, id))
 }
 
-/// The number's status, every reference row with it, and the differences that involve it.
-fn number_details(connection: &Connection, reference_exists: bool, number: u32) -> Result<NumberDetails> {
+/// The cinema's rows in every table of its reference source that has the ID, such as SHARC's
+/// cinema and hall sheets; none when the source is gone.
+pub(crate) fn cinema_rows(
+    connection: &Connection,
+    catalog: &Catalog,
+    references: &ReferenceStore,
+    source: &str,
+    id: &str,
+) -> Vec<SourceRows> {
+    let Some(definition) = references.sources.iter().find(|known| known.name.eq_ignore_ascii_case(source)) else {
+        return Vec::new();
+    };
+    definition
+        .tables
+        .iter()
+        .map(|table| source_rows(connection, catalog, table, id))
+        .filter(|rows| rows.total > 0 || rows.problem.is_some())
+        .collect()
+}
+
+/// The number's status, every reference row with it and that row's original rows, and the
+/// differences that involve it.
+pub(crate) fn number_details(
+    connection: &Connection,
+    catalog: &Catalog,
+    references: &ReferenceStore,
+    reference_exists: bool,
+    number: u32,
+) -> Result<NumberDetails> {
     let mut details = NumberDetails { ffa_nr: number, status: None, holders: Vec::new(), issues: Vec::new() };
     if !reference_exists {
         return Ok(details);
@@ -389,7 +463,7 @@ fn number_details(connection: &Connection, reference_exists: bool, number: u32) 
          FROM {REFERENCE_TABLE} AS r LEFT JOIN {SOURCES_TABLE} AS s ON lower(s.source) = lower(r.source) \
          WHERE r.ffa_nr = ? ORDER BY s.position NULLS LAST, r.rowid"
     ))?;
-    details.holders = statement
+    let holders = statement
         .query_map(params![wanted], |row| {
             let text = |index: usize| -> duckdb::Result<String> {
                 Ok(row.get::<_, Option<String>>(index)?.unwrap_or_default())
@@ -405,20 +479,23 @@ fn number_details(connection: &Connection, reference_exists: bool, number: u32) 
             })
         })?
         .collect::<duckdb::Result<Vec<_>>>()?;
-    let mut statement = connection.prepare(&format!(
-        "SELECT kind, detail FROM {ISSUES_TABLE} \
-         WHERE ffa_nr = ? OR TRY_CAST(ffa_a AS BIGINT) = ? OR TRY_CAST(ffa_b AS BIGINT) = ? ORDER BY rowid"
-    ))?;
-    let issues = statement
-        .query_map(params![wanted, wanted, wanted], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?
-        .collect::<duckdb::Result<Vec<_>>>()?;
-    for (kind, detail) in issues {
-        if let Some(kind) = IssueKind::parse(&kind) {
-            details.issues.push(NumberIssue { kind, detail });
-        }
-    }
+    details.holders = holders
+        .into_iter()
+        .map(|cinema| {
+            let rows = cinema_rows(connection, catalog, references, &cinema.source, &cinema.id);
+            ReferenceCinema { cinema, rows }
+        })
+        .collect();
+    details.issues = reference::open_issues_with_number(connection, references, number)?
+        .into_iter()
+        .map(|issue| NumberIssue {
+            between_two_cinemas: issue.b.is_some(),
+            key: issue.key,
+            kind: issue.kind,
+            detail: issue.detail,
+            assessment: issue.assessment,
+        })
+        .collect();
     Ok(details)
 }
 
@@ -454,6 +531,7 @@ fn near_misses(
                 city: text(6)?,
                 name_score: 0.0,
                 street_score: 0.0,
+                rows: Vec::new(),
             })
         })?
         .collect::<duckdb::Result<Vec<_>>>()?;
@@ -481,8 +559,8 @@ fn near_misses(
     Ok(misses)
 }
 
-/// The customer's theaters that hold a candidate's number, then those at the same postal code
-/// or in the same town that compare `Same` or `SameAddress` with the theater.
+/// The customer's theaters that hold a candidate's number or get one in this run, then those at
+/// the same postal code or in the same town that compare `Same` or `SameAddress` with the theater.
 fn other_theaters(
     connection: &Connection,
     customer: &str,
@@ -492,21 +570,24 @@ fn other_theaters(
     let mut conditions = Vec::new();
     if !candidate_numbers.is_empty() {
         let numbers: Vec<String> = candidate_numbers.iter().map(u32::to_string).collect();
-        conditions.push(format!("current_ffa IN ({})", numbers.join(", ")));
+        conditions.push(format!("f.current_ffa IN ({})", numbers.join(", ")));
+        conditions.push(format!("r.ffa_nr IN ({})", numbers.join(", ")));
     }
     if !theater.postal_code.is_empty() {
-        conditions.push(format!("postal_code = {}", quote_literal(&theater.postal_code)));
+        conditions.push(format!("f.postal_code = {}", quote_literal(&theater.postal_code)));
     }
     if !theater.city.is_empty() {
-        conditions.push(format!("lower(city) = lower({})", quote_literal(&theater.city)));
+        conditions.push(format!("lower(f.city) = lower({})", quote_literal(&theater.city)));
     }
     if conditions.is_empty() {
         return Ok(Vec::new());
     }
     let mut statement = connection.prepare(&format!(
-        "SELECT theater_id, name, street, postal_code, city, current_ffa, status FROM {FILL_TABLE} \
-         WHERE lower(customer) = lower(?) AND theater_id <> ? AND ({}) \
-         ORDER BY TRY_CAST(theater_id AS BIGINT) NULLS LAST, theater_id",
+        "SELECT f.theater_id, f.name, f.street, f.postal_code, f.city, f.current_ffa, f.status, r.ffa_nr \
+         FROM {FILL_TABLE} AS f \
+         LEFT JOIN {RESULT_VIEW} AS r ON lower(r.customer) = lower(f.customer) AND r.theater_id = f.theater_id \
+         WHERE lower(f.customer) = lower(?) AND f.theater_id <> ? AND ({}) \
+         ORDER BY TRY_CAST(f.theater_id AS BIGINT) NULLS LAST, f.theater_id",
         conditions.join(" OR ")
     ))?;
     let rows = statement
@@ -521,6 +602,7 @@ fn other_theaters(
                 postal_code: text(3)?,
                 city: text(4)?,
                 current_ffa: row.get::<_, Option<i64>>(5)?.and_then(|number| u32::try_from(number).ok()),
+                gets_ffa: row.get::<_, Option<i64>>(7)?.and_then(|number| u32::try_from(number).ok()),
                 status: FillStatus::parse(&text(6)?),
                 relation: String::new(),
             })
@@ -532,6 +614,11 @@ fn other_theaters(
     for mut other in rows {
         if other.current_ffa.is_some_and(|number| candidate_numbers.contains(&number)) {
             other.relation = "candidateNumber".to_owned();
+            related.push(other);
+            continue;
+        }
+        if other.gets_ffa.is_some_and(|number| candidate_numbers.contains(&number)) {
+            other.relation = "getsCandidateNumber".to_owned();
             related.push(other);
             continue;
         }
@@ -696,8 +783,11 @@ mod tests {
 
         let number = details.numbers.iter().find(|number| number.ffa_nr == 7301).unwrap();
         assert_eq!(number.status.as_deref(), Some("disputed"));
-        let holders: Vec<String> =
-            number.holders.iter().map(|side| format!("{}:{} {}", side.source, side.id, side.name)).collect();
+        let holders: Vec<String> = number
+            .holders
+            .iter()
+            .map(|holder| format!("{}:{} {}", holder.cinema.source, holder.cinema.id, holder.cinema.name))
+            .collect();
         assert_eq!(holders, ["SAAL:1 Lichtwerk", "STAMM:51 Altes Kino"]);
         assert!(
             number.issues.iter().any(|issue| issue.kind == IssueKind::NumberDisputed
@@ -712,6 +802,41 @@ mod tests {
         let miss = details.near_misses.iter().find(|miss| miss.ffa_nr == 7303).unwrap();
         assert_eq!((miss.source.as_str(), miss.id.as_str(), miss.street_score), ("SAAL", "3", 0.5));
         assert!(details.near_misses.iter().all(|miss| miss.ffa_nr != 7301 && miss.ffa_nr != 7305));
+    }
+
+    #[test]
+    fn every_holder_and_near_miss_comes_with_its_rows_in_every_table_of_its_source() {
+        let (connection, store, mut references) = setup();
+        connection
+            .execute_batch(
+                "CREATE TABLE ra_extra (\"Kino ID\" INTEGER, \"Kino Name\" VARCHAR, \"FFA ID\" VARCHAR, Notiz VARCHAR); \
+                 INSERT INTO ra_extra VALUES (1, 'Lichtwerk', '7301', 'Saal 3 im Anbau');",
+            )
+            .unwrap();
+        references.sources[0].tables.push(TheaterSource::Flat {
+            table: "ra_extra".into(),
+            columns: FlatColumns {
+                id: "Kino ID".into(),
+                name: "Kino Name".into(),
+                ffa: "FFA ID".into(),
+                street: None,
+                postal_code: None,
+                city: None,
+            },
+        });
+
+        let details = details(&connection, &store, &references, "KD", "1").unwrap();
+
+        let number = details.numbers.iter().find(|number| number.ffa_nr == 7301).unwrap();
+        let tables = |holder: &ReferenceCinema| -> Vec<(Option<String>, u64)> {
+            holder.rows.iter().map(|rows| (rows.table.clone(), rows.total)).collect()
+        };
+        assert_eq!(tables(&number.holders[0]), [(Some("ra_saal".to_owned()), 2), (Some("ra_extra".to_owned()), 1)]);
+        assert_eq!(tables(&number.holders[1]), [(Some("rb_Theater".to_owned()), 1)]);
+        let address = &number.holders[1].rows[0].rows[0][1];
+        assert_eq!(fields(address), ["AdresseID=2", "Strasse=Hafenstr. 1", "PLZ=99999", "OrtID=2"]);
+        let miss = details.near_misses.iter().find(|miss| miss.ffa_nr == 7303).unwrap();
+        assert_eq!(miss.rows.iter().map(|rows| rows.total).collect::<Vec<_>>(), [1]);
     }
 
     #[test]
@@ -734,6 +859,53 @@ mod tests {
             })
             .collect();
         assert_eq!(others, ["3 candidateNumber 7301 differs", "2 sameAddress - review"]);
+    }
+
+    #[test]
+    fn a_theater_that_gets_a_candidates_number_by_a_decision_is_another_theater_too() {
+        let (connection, mut store, references) = setup();
+        let definition = fill::decide(&connection, &mut store, "KD", "2", fill::DecisionChange::Accept { ffa_nr: 7305 }).unwrap();
+        fill::mirror_decisions(&connection, &definition).unwrap();
+
+        let details = details(&connection, &store, &references, "KD", "1").unwrap();
+
+        let gets: Vec<(&str, &str, Option<u32>)> = details
+            .other_theaters
+            .iter()
+            .map(|other| (other.theater_id.as_str(), other.relation.as_str(), other.gets_ffa))
+            .collect();
+        assert_eq!(gets, [("2", "getsCandidateNumber", Some(7305)), ("3", "candidateNumber", None)]);
+    }
+
+    #[test]
+    fn each_difference_carries_the_key_the_reference_tools_take_and_blocking_lists_the_open_ones_once() {
+        let (connection, store, mut references) = setup();
+
+        let details = details(&connection, &store, &references, "KD", "1").unwrap();
+
+        let number = details.numbers.iter().find(|number| number.ffa_nr == 7301).unwrap();
+        let disputed = number.issues.iter().find(|issue| issue.kind == IssueKind::NumberDisputed).unwrap();
+        assert_eq!(reference::issue(&connection, &references, &disputed.key).unwrap().key, disputed.key);
+        assert!(disputed.between_two_cinemas && disputed.assessment.is_none());
+        assert_eq!(details.blocking, [disputed.key.clone()]);
+
+        reference::assess(
+            &connection,
+            &mut references,
+            &disputed.key,
+            Some(reference::IssueAssessmentChange { verdict: reference::IssueVerdict::BothRight, note: None }),
+        )
+        .unwrap();
+        reference::reassess(&connection, &references).unwrap();
+        let settled = super::details(&connection, &store, &references, "KD", "1").unwrap();
+        assert!(settled.blocking.is_empty(), "{:?}", settled.blocking);
+    }
+
+    #[test]
+    fn text_that_is_binary_is_left_out_and_text_with_umlauts_is_kept() {
+        assert_eq!(shown_value(DuckValue::Text("\u{0}\u{0}\u{0}O\u{FFFD}\u{e}".into())), None);
+        assert_eq!(shown_value(DuckValue::Text("abc\u{0}".into())), None);
+        assert_eq!(shown_value(DuckValue::Text("Kölner Straße\tSaal 2\n".into())), Some(Value::String("Kölner Straße\tSaal 2\n".into())));
     }
 
     #[test]
