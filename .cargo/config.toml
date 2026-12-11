@@ -1,7 +1,3 @@
 [build]
 # Cap parallel rustc/cc jobs: the bundled DuckDB C++ build exhausts the machine otherwise.
 jobs = 4
-
-# Link the C and C++ runtime into the Windows program, so it runs without the Visual C++ redistributable.
-[target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "target-feature=+crt-static"]
