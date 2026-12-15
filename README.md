@@ -465,6 +465,18 @@ crash never leaves half a file, and backs them up into `backups` every 10
 minutes of work. It keeps the newest 50 backups of each and one per older day.
 Every decision and assessment records when it was made (`at`, UTC).
 
+Fill, reference and relation changes run under the database lock. matchduck
+prepares the database changes, writes the JSON file, then commits the database
+transaction. A failed write rolls back the database changes. If DuckDB rejects
+the commit, matchduck restores the previous file and reports any recovery
+error. A crash between the file replacement and commit can still leave the two
+out of sync.
+
+An empty source reload or a fill run with no theater IDs cannot replace a
+nonempty one. File imports commit each table separately, so a failed sheet
+leaves its old table in place and the other sheets can still import. Opening
+a package or reference file commits all its tables and the rebuilt data together.
+
 - **Last backup and Backups**: on the start page, under **Database**.
   **Backups** lists every backup with what it holds; **Restore** puts one back
   after a confirmation, keeps the file it replaces next to it, and refreshes
@@ -531,7 +543,7 @@ key follows.
 
 DuckDB can't add a foreign key to an existing table, and can't replace a table
 that a key points to. So matchduck rebuilds the tables involved, in one
-transaction, whenever the keys change, and around every import. It manages all
+transaction, whenever the keys change or an import replaces a related table. It manages all
 primary, unique, and foreign keys of the database this way: keys that you create
 with SQL are removed with the next change. Column types, `NOT NULL`, and
 defaults survive a rebuild; `CHECK` constraints don't.

@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::backup::{self, Backup, Outcome};
 use crate::catalog::{Catalog, quote_identifier};
-use crate::database::{self, Access, Database};
+use crate::database::{self, Access, Database, in_transaction};
 use crate::decisions_file::{self, LoadMode, LoadReport, Saved};
 use crate::error::{Error, Result};
 use crate::export::{self, ExportResult, ExportTarget};
@@ -323,7 +323,7 @@ struct RelationArgs {
 #[serde(rename_all = "camelCase")]
 pub struct ImportResult {
     pub outcomes: Vec<ImportOutcome>,
-    /// Set when the files were imported but the foreign keys couldn't be put back.
+    /// Retained for older clients. Key failures now fail the affected table import.
     pub keys_error: Option<String>,
 }
 
@@ -409,10 +409,9 @@ impl Session {
             }
             "removeFromMatrix" => {
                 let args: CustomerNameArgs = parse(command, args)?;
-                self.database.with_connection(Access::Write, |connection| {
+                to_json(self.database.with_connection(Access::Write, |connection| {
                     matrix::remove_customer(connection, &args.customer)
-                })?;
-                to_json(self.matrix_overview()?)
+                })?)
             }
             "deleteTable" => {
                 let args: TableArgs = parse(command, args)?;
@@ -538,11 +537,14 @@ impl Session {
             }
             "dismissSuggestion" => {
                 let args: RelationArgs = parse(command, args)?;
-                let path = self.data_dir.join(RELATIONS_FILE);
-                let mut store: RelationStore = json_file::load(&path)?;
-                store.dismiss(args.relation);
-                json_file::save(&path, &store)?;
-                to_json(self.list_relations()?)
+                to_json(self.database.with_connection(Access::Read, |connection| {
+                    let path = self.data_dir.join(RELATIONS_FILE);
+                    let mut store: RelationStore = json_file::load(&path)?;
+                    store.dismiss(args.relation);
+                    let overview = relations::overview(connection, &store)?;
+                    json_file::save(&path, &store)?;
+                    Ok(overview)
+                })?)
             }
             "applyKeys" => to_json(self.change_relations(|_| {})?),
             "setShareDatabase" => {
@@ -586,21 +588,14 @@ impl Session {
     /// DuckDB can't replace a table that a foreign key points to, so the keys come off
     /// before the import and go back on afterwards.
     pub fn import_files(&self, paths: &[PathBuf], prefix: &str) -> Result<ImportResult> {
-        let store: RelationStore = json_file::load(&self.data_dir.join(RELATIONS_FILE))?;
         let settings_file = self.data_dir.join(SETTINGS_FILE);
         let mut settings: Settings = json_file::load(&settings_file)?;
         settings.last_source_prefix = prefix.to_owned();
         json_file::save(&settings_file, &settings)?;
         self.database.with_connection(Access::Write, |connection| {
-            relations::apply_keys(connection, &[])?;
-            let outcomes = file_import::import_files(connection, paths, prefix);
-            let keys_error = relations::apply_keys(connection, &store.relations)
-                .err()
-                .map(|error| error.to_string());
-            Ok(ImportResult {
-                outcomes,
-                keys_error,
-            })
+            let store: RelationStore = json_file::load(&self.data_dir.join(RELATIONS_FILE))?;
+            let outcomes = file_import::import_with_relations(connection, paths, prefix, &store.relations);
+            Ok(ImportResult { outcomes, keys_error: None })
         })
     }
 
@@ -640,14 +635,15 @@ impl Session {
             return Err(Error::InvalidTableName(name.to_owned()));
         }
         let sql = sql.trim().trim_end_matches(';');
-        let store: RelationStore = json_file::load(&self.data_dir.join(RELATIONS_FILE))?;
         self.database.with_connection(Access::Write, |connection| {
-            relations::apply_keys(connection, &[])?;
-            connection.execute_batch(&format!(
-                "CREATE OR REPLACE TABLE {} AS {sql}",
-                quote_identifier(&table)
-            ))?;
-            relations::apply_keys(connection, &store.relations)?;
+            let store: RelationStore = json_file::load(&self.data_dir.join(RELATIONS_FILE))?;
+            file_import::replace_table(connection, &table, &store.relations, || {
+                connection.execute_batch(&format!(
+                    "CREATE OR REPLACE TABLE {} AS {sql}",
+                    quote_identifier(&table)
+                ))?;
+                Ok(())
+            })?;
             Ok(table)
         })
     }
@@ -677,27 +673,22 @@ impl Session {
     }
 
     pub fn reference_overview(&self) -> Result<ReferenceOverview> {
-        let store: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
         self.database.with_connection(Access::Read, |connection| {
+            let store: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
             reference::overview(connection, &store)
         })
     }
 
-    /// Checks the source's tables, saves `reference.json`, then reloads the source's rows
-    /// and recomputes every issue and status.
+    /// Reload the source and recompute issues before saving its definition.
     pub fn set_reference_source(&self, source: ReferenceSource) -> Result<ReferenceOverview> {
         let name = source.name.trim().to_owned();
-        let tables = source.tables.clone();
         self.database.with_connection(Access::Write, |connection| {
             let mut store: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
             store.set(source)?;
-            let catalog = Catalog::read(connection)?;
-            for table in &tables {
-                table.select_sql(&catalog)?;
-            }
-            self.save_backed_up(backup::Kind::Reference, &store)?;
-            reference::load(connection, &store, Some(&name))?;
-            reference::overview(connection, &store)
+            self.save_transaction(connection, backup::Kind::Reference, &store, || {
+                reference::load_in_transaction(connection, &store, Some(&name))?;
+                reference::overview(connection, &store)
+            })
         })
     }
 
@@ -705,22 +696,25 @@ impl Session {
         self.database.with_connection(Access::Write, |connection| {
             let mut store: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
             store.remove(name);
-            self.save_backed_up(backup::Kind::Reference, &store)?;
-            reference::remove_missing(connection, &store)?;
-            reference::overview(connection, &store)
+            self.save_transaction(connection, backup::Kind::Reference, &store, || {
+                reference::remove_missing_in_transaction(connection, &store)?;
+                reference::overview(connection, &store)
+            })
         })
     }
 
     /// Reloads every source whose tables exist, for use after importing a newer export.
     pub fn rebuild_reference(&self) -> Result<ReferenceOverview> {
-        let store: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
         self.database.with_connection(Access::Write, |connection| {
-            if store.sources.is_empty() {
-                reference::remove_missing(connection, &store)?;
-            } else {
-                reference::load(connection, &store, None)?;
-            }
-            reference::overview(connection, &store)
+            let store: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
+            in_transaction(connection, || {
+                if store.sources.is_empty() {
+                    reference::remove_missing_in_transaction(connection, &store)?;
+                } else {
+                    reference::load_in_transaction(connection, &store, None)?;
+                }
+                reference::overview(connection, &store)
+            })
         })
     }
 
@@ -746,8 +740,8 @@ impl Session {
 
     /// The details of one difference, for the Reference page and the MCP tool `reference_details`.
     pub fn reference_issue_details(&self, key: &str) -> Result<IssueDetails> {
-        let store: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
         self.database.with_connection(Access::Read, |connection| {
+            let store: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
             reference_details::details(connection, &store, key)
         })
     }
@@ -821,9 +815,10 @@ impl Session {
         self.database.with_connection(Access::Write, |connection| {
             let mut store: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
             change(connection, &mut store)?;
-            self.save_backed_up(backup::Kind::Reference, &store)?;
-            reference::reassess(connection, &store)?;
-            reference::overview(connection, &store)
+            self.save_transaction(connection, backup::Kind::Reference, &store, || {
+                reference::remove_missing_in_transaction(connection, &store)?;
+                reference::overview(connection, &store)
+            })
         })
     }
 
@@ -866,21 +861,21 @@ impl Session {
     /// Empty before the first run; reading creates nothing, apart from bringing fill tables
     /// of an older version up to date.
     pub fn fill_overview(&self) -> Result<Vec<FillCustomer>> {
-        let store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
         self.upgrade_fill_tables()?;
-        self.database
-            .with_connection(Access::Read, |connection| fill::overview(connection, &store))
+        self.database.with_connection(Access::Read, |connection| {
+            let store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
+            fill::overview(connection, &store)
+        })
     }
 
-    /// Checks the source's tables, saves the customer in `fill.json` (keeping its
-    /// decisions), then runs the fill.
+    /// Keep the customer's decisions and save its source only after a successful run.
     pub fn run_fill(&self, customer: &str, source: TheaterSource) -> Result<FillCustomer> {
         self.database.with_connection(Access::Write, |connection| {
             let mut store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
-            source.select_sql(&Catalog::read(connection)?)?;
             let definition = store.set(customer, source)?.clone();
-            self.save_backed_up(backup::Kind::Fill, &store)?;
-            fill::run(connection, &definition)
+            self.save_transaction(connection, backup::Kind::Fill, &store, || {
+                fill::run_in_transaction(connection, &definition)
+            })
         })
     }
 
@@ -892,10 +887,10 @@ impl Session {
 
     /// The details of one theater of the last run, for the review and the MCP tool `fill_details`.
     pub fn fill_details(&self, customer: &str, theater_id: &str) -> Result<FillDetails> {
-        let store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
-        let references: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
         self.upgrade_fill_tables()?;
         self.database.with_connection(Access::Read, |connection| {
+            let store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
+            let references: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
             fill_details::details(connection, &store, &references, customer, theater_id)
         })
     }
@@ -932,9 +927,10 @@ impl Session {
                 fill::upgrade(connection)?;
             }
             let definition = fill::confirm(&mut store, customer, theater_ids)?;
-            self.save_backed_up(backup::Kind::Fill, &store)?;
-            fill::mirror_decisions(connection, &definition)?;
-            fill::customer_summary(connection, &definition)
+            self.save_transaction(connection, backup::Kind::Fill, &store, || {
+                fill::mirror_decisions_in_transaction(connection, &definition)?;
+                fill::customer_summary(connection, &definition)
+            })
         })
     }
 
@@ -975,17 +971,16 @@ impl Session {
         offset: usize,
         limit: usize,
     ) -> Result<FillPage> {
-        let store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
-        let index = store.position(customer).ok_or_else(|| fill::no_customer(customer))?;
-        let name = store.customers[index].name.clone();
         self.upgrade_fill_tables()?;
         self.database.with_connection(Access::Read, |connection| {
+            let store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
+            let index = store.position(customer).ok_or_else(|| fill::no_customer(customer))?;
+            let name = store.customers[index].name.clone();
             fill::page(connection, &name, status, undecided_only, offset, limit)
         })
     }
 
-    /// Applies a change to `fill.json` and saves it first, then mirrors the customer's
-    /// decisions and assessments for the result view; all of it under the database's lock,
+    /// Mirror the change and save `fill.json` under the database's lock,
     /// so a decision of the assistant and one of a person can't drop each other.
     fn change_fill_row(
         &self,
@@ -998,11 +993,12 @@ impl Session {
                 fill::upgrade(connection)?;
             }
             let definition = change(connection, &mut store)?;
-            self.save_backed_up(backup::Kind::Fill, &store)?;
-            fill::mirror_decisions(connection, &definition)?;
-            Ok(DecidedFill {
-                row: fill::row(connection, &definition.name, theater_id)?,
-                customer: fill::customer_summary(connection, &definition)?,
+            self.save_transaction(connection, backup::Kind::Fill, &store, || {
+                fill::mirror_decisions_in_transaction(connection, &definition)?;
+                Ok(DecidedFill {
+                    row: fill::row(connection, &definition.name, theater_id)?,
+                    customer: fill::customer_summary(connection, &definition)?,
+                })
             })
         })
     }
@@ -1020,17 +1016,18 @@ impl Session {
         self.database.with_connection(Access::Write, |connection| {
             let mut store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
             store.remove(customer);
-            self.save_backed_up(backup::Kind::Fill, &store)?;
-            fill::remove_customer(connection, customer)?;
-            fill::overview(connection, &store)
+            self.save_transaction(connection, backup::Kind::Fill, &store, || {
+                fill::remove_customer_in_transaction(connection, customer)?;
+                fill::overview(connection, &store)
+            })
         })
     }
 
     /// The fill script as `exportFill` writes it, without the byte-order mark.
     pub fn preview_fill_script(&self, customer: &str, target: &ExportTarget) -> Result<String> {
-        let store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
         self.upgrade_fill_tables()?;
         self.database.with_connection(Access::Read, |connection| {
+            let store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
             export::preview(connection, &store, customer, target)
         })
     }
@@ -1038,9 +1035,9 @@ impl Session {
     /// Writes the fill script, its undo script, the report, the conflicts, and the decisions file
     /// into `directory`.
     pub fn export_fill(&self, customer: &str, directory: &Path, target: &ExportTarget) -> Result<ExportResult> {
-        let store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
         self.upgrade_fill_tables()?;
         self.database.with_connection(Access::Read, |connection| {
+            let store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
             export::export(connection, &store, customer, directory, target)
         })
     }
@@ -1062,11 +1059,18 @@ impl Session {
             if fill::needs_upgrade(connection)? {
                 fill::upgrade(connection)?;
             }
-            decisions_file::load(connection, &mut store, &file, mode, |store| {
+            let path = self.data_dir.join(FILL_FILE);
+            let mut pending = json_file::Replacement::default();
+            let result = decisions_file::load(connection, &mut store, &file, mode, |store| {
                 // The decisions here can't be brought back from the file that replaces them.
                 self.back_up_now(backup::Kind::Fill)?;
-                self.save_backed_up(backup::Kind::Fill, store)
-            })
+                pending.replace(&path, || json_file::save(&path, store))
+            });
+            let report = pending.finish(result)?;
+            if mode != LoadMode::Preview {
+                self.after_save(backup::Kind::Fill);
+            }
+            Ok(report)
         })
     }
 
@@ -1098,58 +1102,72 @@ impl Session {
 
     /// Opens a reference file or a package in one command, since an attached file lasts one connection.
     pub fn open_transfer_file(&self, file: &Path) -> Result<TransferResult> {
-        let relations: RelationStore = json_file::load(&self.data_dir.join(RELATIONS_FILE))?;
         self.database.with_connection(Access::Write, |connection| {
+            let relations: RelationStore = json_file::load(&self.data_dir.join(RELATIONS_FILE))?;
             let references: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
             let fills: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
-            transfer::open(connection, file, &references, fills, &relations.relations, |save| match save {
-                Save::ReferenceBackup => self.back_up_now(backup::Kind::Reference),
-                Save::Reference(store) => self.save_backed_up(backup::Kind::Reference, store),
-                Save::Fill(store) => self.save_backed_up(backup::Kind::Fill, store),
-            })
+            let mut pending = json_file::Replacement::default();
+            let result = transfer::open(connection, file, &references, fills, &relations.relations, |save| {
+                match save {
+                    Save::ReferenceBackup => self.back_up_now(backup::Kind::Reference),
+                    Save::Reference(store) => {
+                        let path = self.data_dir.join(REFERENCE_FILE);
+                        pending.replace(&path, || json_file::save(&path, store))
+                    }
+                    Save::Fill(store) => {
+                        let path = self.data_dir.join(FILL_FILE);
+                        pending.replace(&path, || json_file::save(&path, store))
+                    }
+                }
+            });
+            let imported = pending.finish(result)?;
+            self.after_save(match imported.kind {
+                transfer::Kind::MatchduckReference => backup::Kind::Reference,
+                transfer::Kind::MatchduckCustomer => backup::Kind::Fill,
+            });
+            Ok(imported)
         })
     }
 
     /// Drops the table. Its relations stay, so their keys come back when the file is
     /// imported again; until then they show that the table is missing.
     pub fn delete_table(&self, table: &str) -> Result<()> {
-        let store: RelationStore = json_file::load(&self.data_dir.join(RELATIONS_FILE))?;
-        let unaffected: Vec<Relation> = store
-            .relations
-            .into_iter()
-            .filter(|relation| {
-                !relation.table.eq_ignore_ascii_case(table)
-                    && !relation.ref_table.eq_ignore_ascii_case(table)
-            })
-            .collect();
         self.database.with_connection(Access::Write, |connection| {
-            // DuckDB can't drop a table that a foreign key points to.
-            relations::apply_keys(connection, &unaffected)?;
-            connection.execute_batch(&format!("DROP TABLE {}", quote_identifier(table)))?;
-            Ok(())
+            let store: RelationStore = json_file::load(&self.data_dir.join(RELATIONS_FILE))?;
+            let unaffected: Vec<Relation> = store.relations.into_iter()
+                .filter(|relation| {
+                    !relation.table.eq_ignore_ascii_case(table)
+                        && !relation.ref_table.eq_ignore_ascii_case(table)
+                })
+                .collect();
+            in_transaction(connection, || {
+                relations::apply_keys_in_transaction(connection, &unaffected)?;
+                connection.execute_batch(&format!("DROP TABLE {}", quote_identifier(table)))?;
+                Ok(())
+            })
         })
     }
 
     pub fn list_relations(&self) -> Result<RelationsOverview> {
-        let store: RelationStore = json_file::load(&self.data_dir.join(RELATIONS_FILE))?;
         self.database.with_connection(Access::Read, |connection| {
+            let store: RelationStore = json_file::load(&self.data_dir.join(RELATIONS_FILE))?;
             relations::overview(connection, &store)
         })
     }
 
-    /// Saves the changed relations first, so they survive a failure to rewrite the keys,
-    /// for example while another tool holds the database file.
+    /// Save a relation change only when its keys and overview can be rebuilt.
     fn change_relations(
         &self,
         change: impl FnOnce(&mut RelationStore),
     ) -> Result<RelationsOverview> {
-        let path = self.data_dir.join(RELATIONS_FILE);
-        let mut store: RelationStore = json_file::load(&path)?;
-        change(&mut store);
-        json_file::save(&path, &store)?;
         self.database.with_connection(Access::Write, |connection| {
-            relations::apply_keys(connection, &store.relations)?;
-            relations::overview(connection, &store)
+            let path = self.data_dir.join(RELATIONS_FILE);
+            let mut store: RelationStore = json_file::load(&path)?;
+            change(&mut store);
+            self.save_file_transaction(connection, &path, &store, || {
+                relations::apply_keys_in_transaction(connection, &store.relations)?;
+                relations::overview(connection, &store)
+            })
         })
     }
 
@@ -1162,10 +1180,42 @@ impl Session {
         Ok(())
     }
 
-    /// Saves `fill.json` or `reference.json` and backs it up when due. A failing backup
-    /// fails nothing: the status reports it.
+    /// Finish all database work, including the response, before publishing the file.
+    fn save_file_transaction<T>(
+        &self,
+        connection: &Connection,
+        path: &Path,
+        store: &impl Serialize,
+        work: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let mut file = json_file::Replacement::default();
+        let result = in_transaction(connection, || {
+            let value = work()?;
+            file.replace(path, || json_file::save(path, store))?;
+            Ok(value)
+        });
+        file.finish(result)
+    }
+
+    fn save_transaction<T>(
+        &self,
+        connection: &Connection,
+        kind: backup::Kind,
+        store: &impl Serialize,
+        work: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let value = self.save_file_transaction(connection, &self.data_dir.join(kind.file()), store, work)?;
+        self.after_save(kind);
+        Ok(value)
+    }
+
     fn save_backed_up<T: Serialize>(&self, kind: backup::Kind, value: &T) -> Result<()> {
         json_file::save(&self.data_dir.join(kind.file()), value)?;
+        self.after_save(kind);
+        Ok(())
+    }
+
+    fn after_save(&self, kind: backup::Kind) {
         let second = json_file::load::<Settings>(&self.data_dir.join(SETTINGS_FILE))
             .ok()
             .and_then(|settings| settings.backup_folder);
@@ -1174,7 +1224,6 @@ impl Session {
             Outcome::Made(_) => *self.lock_backup_problem() = None,
             Outcome::Failed(problem) => *self.lock_backup_problem() = Some(problem),
         }
-        Ok(())
     }
 
     /// Backs up the file of `kind` into the data folder now, whatever the age of the newest backup;
@@ -1206,22 +1255,28 @@ impl Session {
     /// differences of a restored `reference.json` again.
     pub fn restore_backup(&self, name: &str) -> Result<Vec<Backup>> {
         self.database.with_connection(Access::Write, |connection| {
-            match backup::restore(&self.data_dir, name, (self.clock)())? {
-                backup::Kind::Fill => {
-                    let store: FillStore = json_file::load(&self.data_dir.join(FILL_FILE))?;
-                    let ran = fill::customers_with_run(connection)?;
-                    for definition in &store.customers {
-                        if ran.iter().any(|customer| customer.eq_ignore_ascii_case(&definition.name)) {
-                            fill::mirror_decisions(connection, definition)?;
+            let (kind, bytes) = backup::read_backup(&self.data_dir, name)?;
+            let path = self.data_dir.join(kind.file());
+            let mut pending = json_file::Replacement::default();
+            let result = in_transaction(connection, || {
+                match kind {
+                    backup::Kind::Fill => {
+                        let store: FillStore = serde_json::from_slice(&bytes).map_err(Error::Serialize)?;
+                        let ran = fill::customers_with_run(connection)?;
+                        for definition in &store.customers {
+                            if ran.iter().any(|customer| customer.eq_ignore_ascii_case(&definition.name)) {
+                                fill::mirror_decisions_in_transaction(connection, definition)?;
+                            }
                         }
                     }
+                    backup::Kind::Reference => {
+                        let store: ReferenceStore = serde_json::from_slice(&bytes).map_err(Error::Serialize)?;
+                        reference::remove_missing_in_transaction(connection, &store)?;
+                    }
                 }
-                backup::Kind::Reference => {
-                    let store: ReferenceStore = json_file::load(&self.data_dir.join(REFERENCE_FILE))?;
-                    reference::reassess(connection, &store)?;
-                }
-            }
-            Ok(())
+                pending.replace(&path, || backup::install(&path, &bytes, (self.clock)()))
+            });
+            pending.finish(result)
         })?;
         Ok(self.list_backups())
     }
@@ -1391,6 +1446,12 @@ mod tests {
         session
             .handle("addRelation", json!({ "relation": suggested[0] }))
             .unwrap();
+
+        assert!(session.save_as_table("Adresse", "SELECT * FROM missing_table").is_err());
+        assert!(session.list_relations().unwrap().relations[0].has_key);
+        fs::create_dir(dir.join("relations.json.tmp")).unwrap();
+        assert!(session.change_relations(|store| store.relations.clear()).is_err());
+        assert!(session.list_relations().unwrap().relations[0].has_key);
 
         fs::write(
             dir.join("Adresse.csv"),
@@ -1843,6 +1904,97 @@ mod tests {
             .query("SELECT theater_id, ffa_nr, origin FROM matchduck_fill_result")
             .unwrap()
             .rows
+    }
+
+    #[test]
+    fn failed_commit_restores_original_bytes_or_removes_a_new_file() {
+        let dir = scratch_dir("commit-conflict");
+        let session = Session::open(dir.clone()).unwrap();
+        let db = Connection::open_in_memory().unwrap();
+        let other = db.try_clone().unwrap();
+        db.execute_batch("CREATE TABLE ids (id INTEGER PRIMARY KEY)").unwrap();
+        let path = dir.join("test.json");
+        for id in [1, 2] {
+            if id == 2 {
+                fs::write(&path, b"{  }").unwrap();
+            }
+            let insert = format!("INSERT INTO ids VALUES ({id})");
+            let result = session.save_file_transaction(&db, &path, &json!({"id": id}), || {
+                db.execute_batch(&insert)?;
+                // Both inserts succeed. The uniqueness conflict surfaces only at COMMIT.
+                other.execute_batch(&insert).unwrap();
+                Ok(())
+            });
+            assert!(result.unwrap_err().to_string().to_lowercase().contains("commit"));
+            if id == 1 {
+                assert!(!path.exists());
+            } else {
+                assert_eq!(fs::read(&path).unwrap(), b"{  }");
+            }
+        }
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn failed_mirror_preserves_the_saved_decision_and_the_result() {
+        let dir = scratch_dir("mirror-failure");
+        let session = Session::open(dir.clone()).unwrap();
+        run_kunde(&session);
+        decide(&session, "2", json!({ "kind": "accept", "ffaNr": 2002 }));
+        let original = fs::read(dir.join(FILL_FILE)).unwrap();
+        let rows = fill_result(&session);
+        session.query("CREATE UNIQUE INDEX one_per_customer ON matchduck_fill_decisions(customer)").unwrap();
+        assert!(session.decide_fill("Kunde", "1", DecisionChange::Reject).is_err());
+        assert_eq!(fs::read(dir.join(FILL_FILE)).unwrap(), original);
+        assert_eq!(fill_result(&session), rows);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn failed_saves_roll_back_removal_decisions_and_backup_restore() {
+        let dir = scratch_dir("blocked-save");
+        let (session, _) = clocked_session(&dir);
+        run_kunde(&session);
+        decide(&session, "2", json!({ "kind": "accept", "ffaNr": 2002 }));
+        let original = fs::read(dir.join(FILL_FILE)).unwrap();
+        let rows = fill_result(&session);
+        fs::create_dir(dir.join("fill.json.tmp")).unwrap();
+        assert!(session.remove_fill_customer("Kunde").is_err());
+        assert!(session.decide_fill("Kunde", "2", DecisionChange::Clear).is_err());
+        assert!(session.restore_backup("fill_2026-12-11_140000.json").is_err());
+        assert_eq!(fs::read(dir.join(FILL_FILE)).unwrap(), original);
+        assert_eq!(fill_result(&session), rows);
+        fs::create_dir(dir.join("reference.json.tmp")).unwrap();
+        assert!(session.remove_reference_source("SHARC").is_err());
+        assert_eq!(session.reference_overview().unwrap().numbers.total, 2);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn empty_reloads_preserve_nonempty_runs_and_sources() {
+        let dir = scratch_dir("empty-reload");
+        let session = Session::open(dir.clone()).unwrap();
+        run_kunde(&session);
+        let source = session.suggest_theater_source("kunde").unwrap();
+        session.query("DELETE FROM kunde").unwrap();
+        assert!(session.run_fill("Kunde", source).is_err());
+        assert_eq!(session.query("SELECT count(*) FROM matchduck_fill").unwrap().rows, vec![vec![json!(2)]]);
+        session.query("DELETE FROM sharc_kino").unwrap();
+        assert!(session.rebuild_reference().is_err());
+        assert_eq!(session.reference_overview().unwrap().numbers.total, 2);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn failed_run_leaves_no_customer_or_backup() {
+        let dir = scratch_dir("empty-reference");
+        let session = Session::open(dir.clone()).unwrap();
+        session.query("CREATE TABLE kunde AS SELECT 1 TheaterID, 'Scala' Theater, 'A' Strasse, 'B' Ort, 0 FFANr").unwrap();
+        let source = session.suggest_theater_source("kunde").unwrap();
+        assert!(session.run_fill("Unknown", source).is_err());
+        assert!(!dir.join(FILL_FILE).exists());
+        assert!(session.list_backups().is_empty());
+        fs::remove_dir_all(dir).ok();
     }
 
     #[test]

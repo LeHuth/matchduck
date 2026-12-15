@@ -370,21 +370,22 @@ pub fn open(
     references: &ReferenceStore,
     fills: FillStore,
     relations: &[Relation],
-    save: impl Fn(Save) -> Result<()>,
+    mut save: impl FnMut(Save) -> Result<()>,
 ) -> Result<TransferResult> {
     check_file(file)?;
-    let manifest = attached(connection, file, true, || read_manifest(connection, file))?;
-    match &manifest {
-        Manifest::Customer(_) if references.sources.is_empty() => {
-            return Err(Error::Match("There is no reference here yet. Open the reference file first.".to_owned()));
-        }
-        Manifest::Customer(_) => {}
-        Manifest::Reference(_) => save(Save::ReferenceBackup)?,
-    }
-    let mut warnings = version_warning(&manifest);
-    relations::apply_keys(connection, &[])?;
-    let copied = attached(connection, file, true, || {
-        in_transaction(connection, || {
+    let mut committed = None;
+    let detached = attached(connection, file, true, || {
+        committed = Some(in_transaction(connection, || {
+            let manifest = read_manifest(connection, file)?;
+            match &manifest {
+                Manifest::Customer(_) if references.sources.is_empty() => {
+                    return Err(Error::Match("There is no reference here yet. Open the reference file first.".to_owned()));
+                }
+                Manifest::Customer(_) => {}
+                Manifest::Reference(_) => save(Save::ReferenceBackup)?,
+            }
+            let warnings = version_warning(&manifest);
+            relations::apply_keys_in_transaction(connection, &[])?;
             for table in manifest.tables() {
                 connection.execute_batch(&format!(
                     "CREATE OR REPLACE TABLE main.{} AS FROM {}",
@@ -392,17 +393,24 @@ pub fn open(
                     in_file(&table.name)
                 ))?;
             }
-            Ok(())
-        })
+            relations::apply_keys_in_transaction(connection, relations)?;
+            match manifest {
+                Manifest::Reference(manifest) => open_reference(connection, manifest, &fills, save, warnings),
+                Manifest::Customer(manifest) => open_package(connection, manifest, fills, save, warnings),
+            }
+        })?);
+        Ok(())
     });
-    let keys = relations::apply_keys(connection, relations);
-    copied?;
-    if let Err(error) = keys {
-        warnings.push(format!("The tables were copied, but matchduck couldn't put the foreign keys back: {error}"));
-    }
-    match manifest {
-        Manifest::Reference(manifest) => open_reference(connection, manifest, &fills, save, warnings),
-        Manifest::Customer(manifest) => open_package(connection, manifest, fills, save, warnings),
+    // Once committed, a detach failure is a cleanup warning, not a failed import.
+    match (committed, detached) {
+        (Some(mut result), cleanup) => {
+            if let Err(error) = cleanup {
+                result.warnings.push(format!("Could not detach the imported file: {error}"));
+            }
+            Ok(result)
+        }
+        (None, Err(error)) => Err(error),
+        (None, Ok(())) => unreachable!("successful import has a result"),
     }
 }
 
@@ -410,12 +418,11 @@ fn open_reference(
     connection: &Connection,
     manifest: ReferenceManifest,
     fills: &FillStore,
-    save: impl Fn(Save) -> Result<()>,
+    mut save: impl FnMut(Save) -> Result<()>,
     mut warnings: Vec<String>,
 ) -> Result<TransferResult> {
     let store = manifest.reference;
-    save(Save::Reference(&store))?;
-    reference::load(connection, &store, None)?;
+    reference::load_in_transaction(connection, &store, None)?;
     let here = fill::reference_stamp(connection, "")?;
     if here != manifest.reference_stamp {
         warnings.push(format!(
@@ -427,17 +434,19 @@ fn open_reference(
         ));
     }
     if fill::needs_upgrade(connection)? {
-        fill::upgrade(connection)?;
+        fill::ensure_tables(connection)?;
     }
     let outdated_customers = fill::overview(connection, fills)?
         .into_iter()
         .filter(|customer| customer.outdated.is_some())
         .map(|customer| customer.customer)
         .collect();
+    let overview = reference::overview(connection, &store)?;
+    save(Save::Reference(&store))?;
     Ok(TransferResult {
         kind: Kind::MatchduckReference,
         warnings,
-        reference: Some(reference::overview(connection, &store)?),
+        reference: Some(overview),
         outdated_customers,
         customer: None,
         skipped: Vec::new(),
@@ -449,13 +458,13 @@ fn open_package(
     connection: &Connection,
     manifest: CustomerManifest,
     mut fills: FillStore,
-    save: impl Fn(Save) -> Result<()>,
+    mut save: impl FnMut(Save) -> Result<()>,
     mut warnings: Vec<String>,
 ) -> Result<TransferResult> {
     let packed = manifest.customer;
     fills.set(&packed.name, packed.source.clone())?;
     let index = fills.position(&packed.name).ok_or_else(|| fill::no_customer(&packed.name))?;
-    fill::run(connection, &fills.customers[index])?;
+    fill::run_in_transaction(connection, &fills.customers[index])?;
     let applied = decisions_file::apply(
         connection,
         &mut fills.customers[index],
@@ -463,9 +472,8 @@ fn open_package(
         &packed.assessments,
         LoadMode::KeepMine,
     )?;
-    save(Save::Fill(&fills))?;
     let definition = &fills.customers[index];
-    fill::mirror_decisions(connection, definition)?;
+    fill::mirror_decisions_in_transaction(connection, definition)?;
     let summary = fill::customer_summary(connection, definition)?;
     let (reference_stamp, run_stamp) = decisions_file::last_run(connection, &definition.name)?
         .map(|run| (run.reference_stamp, run.run_stamp))
@@ -482,6 +490,7 @@ fn open_package(
             "This run read other theaters, or judged them otherwise, than the package's run. {counts}"
         ));
     }
+    save(Save::Fill(&fills))?;
     Ok(TransferResult {
         kind: Kind::MatchduckCustomer,
         warnings,
@@ -684,6 +693,16 @@ fn read_manifest(connection: &Connection, file: &Path) -> Result<Manifest> {
     for table in manifest.tables() {
         if table.name.to_lowercase().starts_with("matchduck_") || !in_transfer(&table.name)? {
             return Err(damaged(file, &format!("the table {} is missing", table.name)));
+        }
+        let count: i64 = connection.query_row(
+            &format!("SELECT count(*) FROM {}", in_file(&table.name)),
+            [],
+            |row| row.get(0),
+        )?;
+        if reference::count(count) != table.rows {
+            return Err(damaged(file, &format!(
+                "{} has {count} rows, expected {}", table.name, table.rows
+            )));
         }
     }
     Ok(manifest)
@@ -945,6 +964,39 @@ mod tests {
         let rows = &details["candidates"][0]["sourceRows"];
         assert_eq!([&rows["table"], &rows["problem"]], [&json!("sharc_kino"), &json!(null)]);
         assert_eq!(rows["total"], json!(1));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn incomplete_package_is_refused_before_replacing_a_table() {
+        let dir = scratch("missing-rows");
+        let a = coordinator(&dir.join("a"));
+        let (_, package) = files(&a, &dir.join("out"));
+        let path = file(&package);
+        Connection::open(&path).unwrap().execute_batch("DELETE FROM tobis_Theater").unwrap();
+        let error = a.open_transfer_file(&path).err().unwrap();
+        assert!(error.to_string().contains("0 rows, expected 15"), "{error}");
+        assert_eq!(texts(&a, "SELECT count(*) FROM tobis_Theater"), ["15"]);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn failed_package_save_restores_source_tables_and_removes_the_new_run() {
+        let dir = scratch("package-rollback");
+        let a = coordinator(&dir.join("a"));
+        let (reference, package) = files(&a, &dir.join("out"));
+        let b = session(&dir.join("b"));
+        b.open_transfer_file(&reference).unwrap();
+        b.query("CREATE TABLE tobis_Theater AS SELECT 'old' AS marker").unwrap();
+        fs::create_dir(dir.join("b/fill.json.tmp")).unwrap();
+        let failure = b.open_transfer_file(&file(&package)).err().unwrap();
+        assert!(failure.to_string().contains("fill.json"), "{failure}");
+        assert_eq!(texts(&b, "SELECT marker FROM tobis_Theater"), ["old"]);
+        assert_eq!(texts(&b, "SELECT count(*) FROM duckdb_tables() WHERE table_name IN ('tobis_Adresse', 'matchduck_fill_runs')"), ["0"]);
+        assert!(!dir.join("b/fill.json").exists());
+        fs::remove_dir(dir.join("b/fill.json.tmp")).unwrap();
+        b.open_transfer_file(&file(&package)).unwrap();
+        assert_eq!(texts(&b, "SELECT count(*) FROM tobis_Theater"), ["15"]);
         fs::remove_dir_all(dir).ok();
     }
 

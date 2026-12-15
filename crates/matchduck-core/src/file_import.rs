@@ -14,6 +14,7 @@ use crate::catalog::quote_identifier;
 use crate::database::in_transaction;
 use crate::error::{Error, Result};
 use crate::sql_dump::{self, Literal};
+use crate::relations::{self, Relation};
 
 /// `rename_all` names the variants; `rename_all_fields` is what makes `text_columns` `textColumns`.
 #[derive(Serialize)]
@@ -158,10 +159,16 @@ pub fn suggest_prefix(paths: &[PathBuf]) -> Option<String> {
 }
 
 /// Imports every file and sheet on its own, so one broken source doesn't stop the others.
-pub fn import_files(
+#[cfg(test)]
+fn import_files(connection: &Connection, paths: &[PathBuf], prefix: &str) -> Vec<ImportOutcome> {
+    import_with_relations(connection, paths, prefix, &[])
+}
+
+pub fn import_with_relations(
     connection: &Connection,
     paths: &[PathBuf],
     prefix: &str,
+    relations: &[Relation],
 ) -> Vec<ImportOutcome> {
     let mut outcomes = Vec::new();
     for path in paths {
@@ -177,7 +184,7 @@ pub fn import_files(
             }
         };
         for source in sources {
-            outcomes.push(match import_source(connection, &source) {
+            outcomes.push(match import_source(connection, &source, relations) {
                 Ok(imported) => ImportOutcome::Imported {
                     path: source.path,
                     sheet: source.sheet,
@@ -301,31 +308,22 @@ struct Imported {
     text_columns: Vec<String>,
 }
 
-fn import_source(connection: &Connection, source: &Source) -> Result<Imported> {
-    let imported = match &source.content {
-        Content::Sheet(sheet) => import_sheet(connection, source, sheet)?,
+fn import_source(connection: &Connection, source: &Source, relations: &[Relation]) -> Result<Imported> {
+    match &source.content {
+        Content::Sheet(sheet) => import_sheet(connection, source, sheet, relations),
         Content::Csv => {
-            let (rows, encoding) = import_csv(connection, source)?;
-            Imported {
-                rows,
-                encoding: Some(encoding),
-                text_columns: Vec::new(),
-            }
+            let (rows, encoding) = import_csv(connection, source, relations)?;
+            Ok(Imported { rows, encoding: Some(encoding), text_columns: Vec::new() })
         }
-        // The dump's types are explicit, so its columns aren't narrowed.
-        Content::Dump { table, encoding } => {
-            return Ok(Imported {
-                rows: import_dump(connection, &source.table, table)?,
-                encoding: Some(*encoding),
-                text_columns: Vec::new(),
-            });
-        }
-    };
-    narrow_integer_columns(connection, &source.table)?;
-    Ok(imported)
+        Content::Dump { table, encoding } => Ok(Imported {
+            rows: import_dump(connection, &source.table, table, relations)?,
+            encoding: Some(*encoding),
+            text_columns: Vec::new(),
+        }),
+    }
 }
 
-fn import_csv(connection: &Connection, source: &Source) -> Result<(u64, Encoding)> {
+fn import_csv(connection: &Connection, source: &Source, relations: &[Relation]) -> Result<(u64, Encoding)> {
     let read = |encoding: Encoding| {
         format!(
             "read_csv({}, encoding = '{}')",
@@ -333,10 +331,10 @@ fn import_csv(connection: &Connection, source: &Source) -> Result<(u64, Encoding
             encoding.duckdb_name()
         )
     };
-    match create_table(connection, &source.table, &read(Encoding::Utf8)) {
+    match create_table(connection, relations, &source.table, &read(Encoding::Utf8)) {
         Ok(rows) => Ok((rows, Encoding::Utf8)),
         Err(error) if is_invalid_utf8(&error) => Ok((
-            create_table(connection, &source.table, &read(Encoding::Latin1))?,
+            create_table(connection, relations, &source.table, &read(Encoding::Latin1))?,
             Encoding::Latin1,
         )),
         Err(error) => Err(error),
@@ -347,7 +345,7 @@ fn import_csv(connection: &Connection, source: &Source) -> Result<(u64, Encoding
 /// replace a table from an earlier import. DuckDB guesses a column's type from its first
 /// rows; when a later cell doesn't fit, such as `-` in a number column, the sheet is read
 /// again with that column as text.
-fn import_sheet(connection: &Connection, source: &Source, sheet: &str) -> Result<Imported> {
+fn import_sheet(connection: &Connection, source: &Source, sheet: &str, relations: &[Relation]) -> Result<Imported> {
     // Downloaded from duckdb.org on first use, then cached in ~/.duckdb/extensions.
     connection.execute_batch("INSTALL excel; LOAD excel;")?;
     let read = |options: &str| {
@@ -374,7 +372,7 @@ fn import_sheet(connection: &Connection, source: &Source, sheet: &str) -> Result
     if rows == 0 {
         return Err(Error::EmptySheet(sheet.to_owned()));
     }
-    match create_table(connection, &source.table, &read("")) {
+    match create_table(connection, relations, &source.table, &read("")) {
         Ok(rows) => Ok(Imported {
             rows,
             encoding: None,
@@ -383,7 +381,7 @@ fn import_sheet(connection: &Connection, source: &Source, sheet: &str) -> Result
         Err(error) if error.to_string().contains("Failed to parse cell") => {
             let typed = read(", ignore_errors = true");
             let text = read(", all_varchar = true");
-            create_table_keeping_text(connection, &source.table, &typed, &text)
+            create_table_keeping_text(connection, relations, &source.table, &typed, &text)
         }
         Err(error) => Err(error),
     }
@@ -392,8 +390,8 @@ fn import_sheet(connection: &Connection, source: &Source, sheet: &str) -> Result
 /// Appends the values as text (bytes for `BLOB` columns) to a staging table, then creates
 /// the table with the dump's types from it, in one transaction: a value that doesn't fit
 /// its type fails the import and leaves an existing table of the same name alone.
-fn import_dump(connection: &Connection, table: &str, dump: &sql_dump::Table) -> Result<u64> {
-    let staging = format!("{table}_matchduck_staging");
+fn import_dump(connection: &Connection, table: &str, dump: &sql_dump::Table, relations: &[Relation]) -> Result<u64> {
+    let staging: String = connection.query_row("SELECT 'matchduck_staging_' || uuid()", [], |row| row.get(0))?;
     let is_blob = |column: &sql_dump::Column| column.data_type == "BLOB";
     let staging_columns = dump
         .columns
@@ -417,9 +415,9 @@ fn import_dump(connection: &Connection, table: &str, dump: &sql_dump::Table) -> 
             }
         })
         .collect();
-    in_transaction(connection, || {
+    replace_table(connection, table, relations, || {
         connection.execute_batch(&format!(
-            "CREATE OR REPLACE TABLE {} ({staging_columns})",
+            "CREATE TABLE {} ({staging_columns})",
             quote_identifier(&staging)
         ))?;
         let mut appender = connection.appender(&staging)?;
@@ -499,6 +497,7 @@ fn check_casts(
 /// turns dates into Excel's day numbers, such as 46359.)
 fn create_table_keeping_text(
     connection: &Connection,
+    relations: &[Relation],
     table: &str,
     typed: &str,
     text: &str,
@@ -543,6 +542,7 @@ fn create_table_keeping_text(
         .join(", ");
     let rows = create_table(
         connection,
+        relations,
         table,
         &format!("(SELECT {select} FROM {joined})"),
     )?;
@@ -554,13 +554,38 @@ fn create_table_keeping_text(
 }
 
 /// Returns the number of imported rows, which DuckDB reports as the statement's result.
-fn create_table(connection: &Connection, table: &str, read: &str) -> Result<u64> {
+fn create_table(connection: &Connection, relations: &[Relation], table: &str, read: &str) -> Result<u64> {
     let sql = format!(
         "CREATE OR REPLACE TABLE {} AS SELECT * FROM {read}",
         quote_identifier(table)
     );
-    let rows: i64 = connection.query_row(&sql, [], |row| row.get(0))?;
-    Ok(rows.max(0) as u64)
+    replace_table(connection, table, relations, || {
+        let rows: i64 = connection.query_row(&sql, [], |row| row.get(0))?;
+        narrow_integer_columns(connection, table)?;
+        Ok(rows.max(0) as u64)
+    })
+}
+
+/// Each attempt has its own transaction so encoding and cell-type retries start clean.
+pub(crate) fn replace_table<T>(
+    connection: &Connection,
+    table: &str,
+    relations: &[Relation],
+    replace: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let affected = relations.iter().any(|relation| {
+        relation.table.eq_ignore_ascii_case(table) || relation.ref_table.eq_ignore_ascii_case(table)
+    });
+    in_transaction(connection, || {
+        if affected {
+            relations::apply_keys_in_transaction(connection, &[])?;
+        }
+        let result = replace()?;
+        if affected {
+            relations::apply_keys_in_transaction(connection, relations)?;
+        }
+        Ok(result)
+    })
 }
 
 /// DuckDB has no error code for this; its message says "Invalid unicode … not utf-8 encoded".
@@ -945,10 +970,12 @@ mod tests {
         let dir = scratch_dir("dump-broken");
         let file = dir.join("Ort.sql");
         let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch("CREATE TABLE Ort_matchduck_staging AS SELECT 'keep' AS marker").unwrap();
         fs::write(&file, "CREATE TABLE Ort (OrtID int, Ort varchar(50))\nINSERT INTO Ort VALUES (1, 'Köln')").unwrap();
         import_files(&connection, std::slice::from_ref(&file), "");
         fs::write(&file, "CREATE TABLE Ort (OrtID int, Ort varchar(50))\nINSERT INTO Ort VALUES (1, 'Köln'), (2, 'Bonn')").unwrap();
         import_files(&connection, std::slice::from_ref(&file), "");
+        assert_eq!(texts(&connection, "SELECT marker FROM Ort_matchduck_staging"), ["keep"]);
         let broken = [
             "CREATE TABLE Ort (OrtID int, Ort varchar(50))\nINSERT INTO Ort VALUES (3, upper('Bonn'))",
             "CREATE TABLE Ort (OrtID int, Ort varchar(50))\nINSERT INTO Ort VALUES ('drei', 'Bonn')",
@@ -975,7 +1002,7 @@ mod tests {
         assert_eq!(texts(&connection, "SELECT Ort FROM Ort ORDER BY OrtID"), ["Köln", "Bonn"]);
         assert_eq!(
             texts(&connection, "SELECT table_name FROM duckdb_tables() ORDER BY table_name"),
-            ["Ort"]
+            ["Ort", "Ort_matchduck_staging"]
         );
         fs::remove_dir_all(dir).ok();
     }

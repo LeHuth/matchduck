@@ -300,10 +300,6 @@ pub fn load(
         return Err(Error::Match(format!("{name} has no fill run here. {open_first}")));
     };
     let applied = apply(connection, &mut store.customers[index], &file.decisions, &file.assessments, mode)?;
-    if mode != LoadMode::Preview {
-        save_store(store)?;
-        fill::mirror_decisions(connection, &store.customers[index])?;
-    }
     let definition = &store.customers[index];
     let after = if mode == LoadMode::Preview {
         let mut after = definition.clone();
@@ -335,6 +331,16 @@ pub fn load(
                 .to_owned(),
         );
     }
+    let customer_summary = if mode == LoadMode::Preview {
+        fill::customer_summary(connection, definition)?
+    } else {
+        crate::database::in_transaction(connection, || {
+            fill::mirror_decisions_in_transaction(connection, definition)?;
+            let summary = fill::customer_summary(connection, definition)?;
+            save_store(store)?;
+            Ok(summary)
+        })?
+    };
     Ok(LoadReport {
         customer: name,
         saved_at: file.saved_at.clone(),
@@ -344,7 +350,7 @@ pub fn load(
         skipped: applied.skipped,
         warnings,
         result_differences: result_differences(file, &here, &theaters),
-        customer_summary: fill::customer_summary(connection, definition)?,
+        customer_summary,
     })
 }
 

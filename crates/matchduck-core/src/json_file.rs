@@ -28,6 +28,45 @@ pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     write_atomic(path, (text + "\n").as_bytes()).map_err(Error::io(format!("writing {}", path.display())))
 }
 
+/// A command replaces one JSON file as its last step before DuckDB commits.
+/// Keep the exact old bytes (including a missing or damaged file) until commit succeeds.
+#[derive(Default)]
+pub(crate) struct Replacement {
+    original: Option<(PathBuf, Option<Vec<u8>>)>,
+}
+
+impl Replacement {
+    pub fn replace(&mut self, path: &Path, write: impl FnOnce() -> Result<()>) -> Result<()> {
+        if self.original.is_some() {
+            return Err(Error::Match("A transaction can replace only one settings file.".into()));
+        }
+        let bytes = match fs::read(path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(Error::io(format!("reading {}", path.display()))(error)),
+        };
+        write()?;
+        self.original = Some((path.to_owned(), bytes));
+        Ok(())
+    }
+
+    pub fn finish<T>(self, result: Result<T>) -> Result<T> {
+        if let (Err(error), Some((path, original))) = (&result, self.original) {
+            let restored = match original {
+                Some(bytes) => write_atomic(&path, &bytes),
+                None => fs::remove_file(&path),
+            };
+            if let Err(failure) = restored {
+                return Err(Error::Match(format!(
+                    "{error}. Restoring {} also failed ({failure}). Check the file before continuing.",
+                    path.display()
+                )));
+            }
+        }
+        result
+    }
+}
+
 /// Writes `<file>.tmp` in the same folder, flushes it to disk, and renames it over `path`.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let temporary = temporary_path(path);

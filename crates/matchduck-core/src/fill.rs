@@ -466,7 +466,12 @@ enum Failure {
 
 /// Reads the customer's theaters, compares them with the reference, and replaces the
 /// customer's rows, run, and mirrored decisions in one transaction.
+#[cfg(test)]
 pub fn run(connection: &Connection, definition: &FillDefinition) -> Result<FillCustomer> {
+    in_transaction(connection, || run_in_transaction(connection, definition))
+}
+
+pub fn run_in_transaction(connection: &Connection, definition: &FillDefinition) -> Result<FillCustomer> {
     let catalog = Catalog::read(connection)?;
     let sql = definition.source.select_sql(&catalog)?;
     let own_table = definition.source.main_table();
@@ -476,95 +481,101 @@ pub fn run(connection: &Connection, definition: &FillDefinition) -> Result<FillC
     let theaters = read_theaters(connection, &sql, closed_sql.as_deref())?;
     let (judged, check) = judge(&theaters, &references);
     let customer = definition.name.as_str();
-    in_transaction(connection, || {
-        ensure_tables(connection)?;
-        for table in [FILL_TABLE, CANDIDATES_TABLE, RUNS_TABLE] {
-            connection.execute(
-                &format!("DELETE FROM {table} WHERE lower(customer) = lower(?)"),
-                params![customer],
-            )?;
-        }
-        insert_rows(
-            connection,
-            FILL_TABLE,
-            theaters.iter().zip(&judged).map(|(theater, judged)| {
+    ensure_tables(connection)?;
+    if theaters.is_empty() && connection.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM {FILL_TABLE} WHERE lower(customer) = lower(?))"),
+        [customer],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Err(Error::Match(format!(
+            "No theaters with an ID were found for {customer}. The previous run was kept."
+        )));
+    }
+    for table in [FILL_TABLE, CANDIDATES_TABLE, RUNS_TABLE] {
+        connection.execute(
+            &format!("DELETE FROM {table} WHERE lower(customer) = lower(?)"),
+            params![customer],
+        )?;
+    }
+    insert_rows(
+        connection,
+        FILL_TABLE,
+        theaters.iter().zip(&judged).map(|(theater, judged)| {
+            vec![
+                literal(Some(customer)),
+                literal(Some(&theater.id)),
+                literal(theater.name.as_deref()),
+                literal(theater.street.as_deref()),
+                literal(theater.postal_code.as_deref()),
+                literal(theater.city.as_deref()),
+                number_sql(match theater.ffa {
+                    FfaValue::Number(number) => Some(number),
+                    _ => None,
+                }),
+                literal(Some(judged.status.as_str())),
+                literal(judged.reason.as_deref()),
+                number_sql(judged.proposed),
+                judged.number_in_use.to_string(),
+                "CAST(now() AS TIMESTAMP)".to_owned(),
+            ]
+        }),
+    )?;
+    insert_rows(
+        connection,
+        CANDIDATES_TABLE,
+        theaters.iter().zip(&judged).flat_map(|(theater, judged)| {
+            judged.candidates.iter().enumerate().map(|(rank, candidate)| {
+                let reference = &references[candidate.reference];
+                let side = &reference.side;
                 vec![
                     literal(Some(customer)),
                     literal(Some(&theater.id)),
-                    literal(theater.name.as_deref()),
-                    literal(theater.street.as_deref()),
-                    literal(theater.postal_code.as_deref()),
-                    literal(theater.city.as_deref()),
-                    number_sql(match theater.ffa {
-                        FfaValue::Number(number) => Some(number),
-                        _ => None,
-                    }),
-                    literal(Some(judged.status.as_str())),
-                    literal(judged.reason.as_deref()),
-                    number_sql(judged.proposed),
-                    judged.number_in_use.to_string(),
-                    "CAST(now() AS TIMESTAMP)".to_owned(),
+                    (rank + 1).to_string(),
+                    candidate.number.to_string(),
+                    literal(Some(verdict_name(candidate.verdict))),
+                    candidate.score.to_string(),
+                    literal(Some(&reference.status)),
+                    literal(Some(&side.source)),
+                    literal(Some(&side.id)),
+                    literal(Some(&side.name)),
+                    literal(Some(&side.street)),
+                    literal(Some(&side.postal_code)),
+                    literal(Some(&side.city)),
                 ]
-            }),
-        )?;
-        insert_rows(
-            connection,
-            CANDIDATES_TABLE,
-            theaters.iter().zip(&judged).flat_map(|(theater, judged)| {
-                judged.candidates.iter().enumerate().map(|(rank, candidate)| {
-                    let reference = &references[candidate.reference];
-                    let side = &reference.side;
-                    vec![
-                        literal(Some(customer)),
-                        literal(Some(&theater.id)),
-                        (rank + 1).to_string(),
-                        candidate.number.to_string(),
-                        literal(Some(verdict_name(candidate.verdict))),
-                        candidate.score.to_string(),
-                        literal(Some(&reference.status)),
-                        literal(Some(&side.source)),
-                        literal(Some(&side.id)),
-                        literal(Some(&side.name)),
-                        literal(Some(&side.street)),
-                        literal(Some(&side.postal_code)),
-                        literal(Some(&side.city)),
-                    ]
-                })
-            }),
-        )?;
-        let run_stamp: String = connection.query_row(
-            &format!(
-                "SELECT CAST(count(*) AS VARCHAR) || ':' || CAST(coalesce(sum(CAST(hash(theater_id, status, \
-                     proposed_ffa, name, street, postal_code, city) AS HUGEINT)), 0) AS VARCHAR) \
-                 FROM {FILL_TABLE} WHERE lower(customer) = lower(?)"
-            ),
-            params![customer],
-            |row| row.get(0),
-        )?;
-        connection.execute(
-            &format!(
-                "INSERT INTO {RUNS_TABLE} (customer, source_table, ran_at, known, correct, wrong, undecided, \
-                     reference_stamp, run_stamp) \
-                 VALUES (?, ?, CAST(now() AS TIMESTAMP), ?, ?, ?, ?, ?, ?)"
-            ),
-            params![
-                customer,
-                own_table,
-                check.known as i64,
-                check.correct as i64,
-                check.wrong as i64,
-                check.undecided as i64,
-                stamp,
-                run_stamp
-            ],
-        )?;
-        write_decisions(connection, definition)
-    })?;
+            })
+        }),
+    )?;
+    let run_stamp: String = connection.query_row(
+        &format!(
+            "SELECT CAST(count(*) AS VARCHAR) || ':' || CAST(coalesce(sum(CAST(hash(theater_id, status, \
+                 proposed_ffa, name, street, postal_code, city) AS HUGEINT)), 0) AS VARCHAR) \
+             FROM {FILL_TABLE} WHERE lower(customer) = lower(?)"
+        ),
+        params![customer],
+        |row| row.get(0),
+    )?;
+    connection.execute(
+        &format!(
+            "INSERT INTO {RUNS_TABLE} (customer, source_table, ran_at, known, correct, wrong, undecided, \
+                 reference_stamp, run_stamp) \
+             VALUES (?, ?, CAST(now() AS TIMESTAMP), ?, ?, ?, ?, ?, ?)"
+        ),
+        params![
+            customer,
+            own_table,
+            check.known as i64,
+            check.correct as i64,
+            check.wrong as i64,
+            check.undecided as i64,
+            stamp,
+            run_stamp
+        ],
+    )?;
+    write_decisions(connection, definition)?;
     summary(connection, &catalog, true, definition)
 }
 
-/// Checks a decision against the last run and applies it to `store`; the caller saves
-/// the store and then calls [`mirror_decisions`].
+/// Checks a decision against the last run. The caller mirrors and saves the changed store.
 pub fn decide(
     connection: &Connection,
     store: &mut FillStore,
@@ -949,11 +960,14 @@ fn note_too_long(note: &str, theater_id: &str) -> Error {
 
 /// Copies the customer's decisions and assessments from `fill.json` into the tables the
 /// result view and the rows join.
+#[cfg(test)]
 pub fn mirror_decisions(connection: &Connection, definition: &FillDefinition) -> Result<()> {
-    in_transaction(connection, || {
-        ensure_tables(connection)?;
-        write_decisions(connection, definition)
-    })
+    in_transaction(connection, || mirror_decisions_in_transaction(connection, definition))
+}
+
+pub fn mirror_decisions_in_transaction(connection: &Connection, definition: &FillDefinition) -> Result<()> {
+    ensure_tables(connection)?;
+    write_decisions(connection, definition)
 }
 
 /// The customer's numbers of `matchduck_fill_result` by theater ID, as they are with the decisions
@@ -1000,20 +1014,18 @@ pub fn upgrade(connection: &Connection) -> Result<()> {
 }
 
 /// Removes the customer's rows, run, decisions, and assessments from the tables.
-pub fn remove_customer(connection: &Connection, customer: &str) -> Result<()> {
+pub fn remove_customer_in_transaction(connection: &Connection, customer: &str) -> Result<()> {
     if !first_tables_exist(connection)? {
         return Ok(());
     }
-    in_transaction(connection, || {
-        ensure_tables(connection)?;
-        for table in [FILL_TABLE, CANDIDATES_TABLE, DECISIONS_TABLE, ASSESSMENTS_TABLE, RUNS_TABLE] {
-            connection.execute(
-                &format!("DELETE FROM {table} WHERE lower(customer) = lower(?)"),
-                params![customer.trim()],
-            )?;
-        }
-        Ok(())
-    })
+    ensure_tables(connection)?;
+    for table in [FILL_TABLE, CANDIDATES_TABLE, DECISIONS_TABLE, ASSESSMENTS_TABLE, RUNS_TABLE] {
+        connection.execute(
+            &format!("DELETE FROM {table} WHERE lower(customer) = lower(?)"),
+            params![customer.trim()],
+        )?;
+    }
+    Ok(())
 }
 
 /// One summary per customer of `store`; reading creates nothing.
@@ -2061,7 +2073,7 @@ fn view_exists(connection: &Connection, view: &str) -> Result<bool> {
 /// columns, whose defaults describe its rows: a person's confirmed decisions. The view holds
 /// the `auto` rows without a `reject` and the accepted theaters, and never a theater that has
 /// a number, whatever the decisions say; `origin` is `assistant` until a person confirms.
-fn ensure_tables(connection: &Connection) -> Result<()> {
+pub(crate) fn ensure_tables(connection: &Connection) -> Result<()> {
     connection.execute_batch(&format!(
         "CREATE TABLE IF NOT EXISTS {FILL_TABLE} ( \
              customer VARCHAR NOT NULL, theater_id VARCHAR NOT NULL, name VARCHAR, street VARCHAR, \

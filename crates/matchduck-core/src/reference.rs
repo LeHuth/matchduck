@@ -311,6 +311,10 @@ struct Entry {
 /// Reloads `only`, or with None every source whose tables exist, then recomputes the
 /// issues and statuses, in one transaction.
 pub fn load(connection: &Connection, store: &ReferenceStore, only: Option<&str>) -> Result<()> {
+    in_transaction(connection, || load_in_transaction(connection, store, only))
+}
+
+pub fn load_in_transaction(connection: &Connection, store: &ReferenceStore, only: Option<&str>) -> Result<()> {
     let catalog = Catalog::read(connection)?;
     let selected: Vec<&ReferenceSource> = match only {
         Some(name) => {
@@ -334,21 +338,19 @@ pub fn load(connection: &Connection, store: &ReferenceStore, only: Option<&str>)
         .into_iter()
         .map(|source| read_source(connection, &catalog, source))
         .collect::<Result<Vec<_>>>()?;
-    in_transaction(connection, || {
-        ensure_tables(connection)?;
-        for load in &loads {
-            replace_rows(connection, load)?;
-        }
-        refresh(connection, store)
-    })
+    ensure_tables(connection)?;
+    for load in &loads {
+        replace_rows(connection, load)?;
+    }
+    refresh(connection, store)
 }
 
 /// Removes the rows and issues of sources that `store` no longer has.
-pub fn remove_missing(connection: &Connection, store: &ReferenceStore) -> Result<()> {
+pub fn remove_missing_in_transaction(connection: &Connection, store: &ReferenceStore) -> Result<()> {
     if !tables_exist(connection)? {
         return Ok(());
     }
-    in_transaction(connection, || refresh(connection, store))
+    refresh(connection, store)
 }
 
 /// Empty lists before the first source; reading creates nothing.
@@ -503,6 +505,15 @@ fn read_source(
 }
 
 fn replace_rows(connection: &Connection, load: &SourceLoad) -> Result<()> {
+    if load.cinemas == 0 && connection.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM {SOURCES_TABLE} WHERE lower(source) = lower(?) AND cinemas > 0)"),
+        [&load.name],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Err(Error::Match(format!(
+            "No cinemas were found for {}. The previous reference was kept.", load.name
+        )));
+    }
     delete_source(connection, &load.name)?;
     insert_rows(
         connection,
@@ -702,8 +713,9 @@ fn presented(stored: &StoredAssessment, a: &IssueSide, b: Option<&IssueSide>) ->
 }
 
 /// Recomputes the issues and statuses after the assessments changed.
+#[cfg(test)]
 pub fn reassess(connection: &Connection, store: &ReferenceStore) -> Result<()> {
-    remove_missing(connection, store)
+    in_transaction(connection, || remove_missing_in_transaction(connection, store))
 }
 
 /// A person's assessment of a difference between two cinemas; None removes the stored one.
@@ -1466,7 +1478,7 @@ mod tests {
         );
 
         store.remove("SHARC");
-        remove_missing(&connection, &store).unwrap();
+        reassess(&connection, &store).unwrap();
 
         let after = overview(&connection, &store).unwrap();
         assert_eq!(

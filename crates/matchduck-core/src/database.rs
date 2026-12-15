@@ -104,19 +104,24 @@ pub fn is_read_only_rejection(error: &Error) -> bool {
 }
 
 /// Runs `work` in a transaction: all of it takes effect, or none of it.
-pub(crate) fn in_transaction(
+pub(crate) fn in_transaction<T>(
     connection: &Connection,
-    work: impl FnOnce() -> Result<()>,
-) -> Result<()> {
+    work: impl FnOnce() -> Result<T>,
+) -> Result<T> {
     connection.execute_batch("BEGIN TRANSACTION")?;
-    match work() {
-        Ok(()) => Ok(connection.execute_batch("COMMIT")?),
+    let value = match work() {
+        Ok(value) => value,
         Err(error) => {
-            // The original error says what went wrong; a failing rollback ends with the connection anyway.
             if let Err(rollback) = connection.execute_batch("ROLLBACK") {
-                eprintln!("rollback after a failed change failed: {rollback}");
+                return Err(Error::Match(format!("{error}. Database rollback also failed ({rollback}).")));
             }
-            Err(error)
+            return Err(error);
         }
+    };
+    if let Err(error) = connection.execute_batch("COMMIT") {
+        // A conflict can already have aborted the transaction. Preserve the commit error.
+        let _ = connection.execute_batch("ROLLBACK");
+        return Err(error.into());
     }
+    Ok(value)
 }

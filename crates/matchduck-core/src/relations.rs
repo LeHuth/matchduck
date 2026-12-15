@@ -12,6 +12,7 @@ use duckdb::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{Catalog, Table, quote_identifier};
+#[cfg(test)]
 use crate::database::in_transaction;
 use crate::error::{Error, Result};
 
@@ -121,7 +122,12 @@ pub fn overview(connection: &Connection, store: &RelationStore) -> Result<Relati
 /// Makes the database's keys match `relations`: a foreign key for every relation the data
 /// allows, a primary key (or unique key) on every column a foreign key points to, and no
 /// other keys. Does nothing when the keys already match.
+#[cfg(test)]
 pub fn apply_keys(connection: &Connection, relations: &[Relation]) -> Result<()> {
+    in_transaction(connection, || apply_keys_in_transaction(connection, relations))
+}
+
+pub fn apply_keys_in_transaction(connection: &Connection, relations: &[Relation]) -> Result<()> {
     let catalog = Catalog::read(connection)?;
     let current = Keys::read(connection)?;
     let wanted = Keys::wanted(
@@ -138,9 +144,7 @@ pub fn apply_keys(connection: &Connection, relations: &[Relation]) -> Result<()>
         .iter()
         .filter_map(|name| catalog.table(name))
         .collect();
-    in_transaction(connection, || {
-        rebuild(connection, &tables, &current, &wanted)
-    })
+    rebuild(connection, &tables, &current, &wanted)
 }
 
 /// Proposes `X.AdresseID → Adresse.AdresseID` wherever a column is named after another

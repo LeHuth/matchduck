@@ -153,8 +153,8 @@ pub fn add_from_fill(connection: &Connection, source: &FillSource) -> Result<Cus
 /// Replaces the customer's pairs and unresolved candidates with those of `pairs`, a `SELECT`
 /// of distinct `sharc_kino_id` and `customer_theater_id`.
 fn replace_pairs(connection: &Connection, customer: &str, matched_by: &str, pairs: &str) -> Result<CustomerSummary> {
-    ensure_tables(connection)?;
     in_transaction(connection, || {
+        ensure_tables(connection)?;
         connection.execute_batch(&candidates_sql(pairs))?;
         let any: bool = connection.query_row(
             "SELECT EXISTS (SELECT 1 FROM matchduck_candidates)", [], |row| row.get(0),
@@ -191,18 +191,18 @@ fn replace_pairs(connection: &Connection, customer: &str, matched_by: &str, pair
             params![customer, customer, matched_by],
         )?;
         connection.execute_batch("DROP TABLE matchduck_candidates")?;
-        refresh_view(connection)
-    })?;
-    overview(connection)?
-        .customers
-        .into_iter()
-        .find(|summary| summary.customer.eq_ignore_ascii_case(customer))
-        .ok_or_else(|| Error::Match(format!("{customer} has no pairs")))
+        refresh_view(connection)?;
+        overview(connection)?
+            .customers
+            .into_iter()
+            .find(|summary| summary.customer.eq_ignore_ascii_case(customer))
+            .ok_or_else(|| Error::Match(format!("{customer} has no pairs")))
+    })
 }
 
-pub fn remove_customer(connection: &Connection, customer: &str) -> Result<()> {
+pub fn remove_customer(connection: &Connection, customer: &str) -> Result<MatrixOverview> {
     if !tables_exist(connection)? {
-        return Ok(());
+        return overview(connection);
     }
     in_transaction(connection, || {
         for table in [MATCHES_TABLE, UNRESOLVED_TABLE] {
@@ -211,7 +211,8 @@ pub fn remove_customer(connection: &Connection, customer: &str) -> Result<()> {
                 params![customer],
             )?;
         }
-        refresh_view(connection)
+        refresh_view(connection)?;
+        overview(connection)
     })
 }
 

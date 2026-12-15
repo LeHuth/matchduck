@@ -239,9 +239,8 @@ fn prune(folder: &Path, kind: Kind) {
     }
 }
 
-/// Puts the backup `name` in place of its file, which moves to `<file>.broken-<time>`; the
-/// caller mirrors what it holds into the tables.
-pub fn restore(data_dir: &Path, name: &str, now: DateTime<Utc>) -> Result<Kind> {
+/// Validate before touching either the current file or the database.
+pub fn read_backup(data_dir: &Path, name: &str) -> Result<(Kind, Vec<u8>)> {
     let refused = || {
         Error::Match(format!(
             "{name} isn't the name of a backup. Choose a backup from the list, such as fill_2026-12-11_143205.json."
@@ -270,13 +269,16 @@ pub fn restore(data_dir: &Path, name: &str, now: DateTime<Utc>) -> Result<Kind> 
             "The backup {name} isn't valid JSON either ({error}). Choose an older backup."
         )));
     }
-    let target = data_dir.join(kind.file());
+    Ok((kind, bytes))
+}
+
+/// Preserve the original even when installing the replacement fails.
+pub fn install(target: &Path, bytes: &[u8], now: DateTime<Utc>) -> Result<()> {
     if target.exists() {
-        let broken = broken_path(&target, now);
-        fs::rename(&target, &broken).map_err(Error::io(format!("moving {} aside", target.display())))?;
+        let broken = broken_path(target, now);
+        fs::copy(target, &broken).map_err(Error::io(format!("copying {} aside", target.display())))?;
     }
-    json_file::write_atomic(&target, &bytes).map_err(Error::io(format!("writing {}", target.display())))?;
-    Ok(kind)
+    json_file::write_atomic(target, bytes).map_err(Error::io(format!("writing {}", target.display())))
 }
 
 /// `<file>.broken-<time>`, with a counter when that exists already, so no broken file is overwritten.
