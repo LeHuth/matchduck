@@ -9,13 +9,15 @@ import type { QueryResult } from "../types";
 const matrix = ref<QueryResult | null>(null);
 const confirming = ref<string | null>(null);
 
-const unresolvedByCustomer = computed(() => {
-  const groups = new Map<string, typeof state.matrix.unresolved>();
-  for (const open of state.matrix.unresolved) {
-    groups.set(open.customer, [...(groups.get(open.customer) ?? []), open]);
+function byCustomer<Entry extends { customer: string }>(entries: Entry[]) {
+  const groups = new Map<string, Entry[]>();
+  for (const entry of entries) {
+    groups.set(entry.customer, [...(groups.get(entry.customer) ?? []), entry]);
   }
   return groups;
-});
+}
+const unresolvedByCustomer = computed(() => byCustomer(state.matrix.unresolved));
+const severalByCustomer = computed(() => byCustomer(state.matrix.severalTheaters));
 
 /** The view exists once a customer has pairs; it shows at most the first 1,000 rows here. */
 async function loadMatrix() {
@@ -51,7 +53,8 @@ watch(() => state.matrix, loadMatrix, { immediate: true });
       <h1>Matching matrix</h1>
       <p class="muted">
         Which theater ID of each customer belongs to which SHARC Kino ID. Add a customer from a match on the Query page:
-        match SHARC and the customer's table on the FFA number, then click <strong>Add to matrix</strong>. In SQL and
+        match SHARC and the customer's table on the FFA number, then click <strong>Add to matrix</strong>. A customer
+        that has a fill run is added with its filled numbers by <strong>Share</strong> &gt; <strong>Add to matrix</strong> on the Fill page. In SQL and
         Beekeeper, the matrix is the view <code>matching_matrix</code>; the pairs are in <code>matchduck_matches</code>.
       </p>
     </header>
@@ -66,6 +69,7 @@ watch(() => state.matrix, loadMatrix, { immediate: true });
           <tr>
             <th>Customer</th>
             <th class="number">Pairs</th>
+            <th class="number" title="SHARC cinemas paired with more than one theater of the customer">Several theaters</th>
             <th class="number">Ambiguous</th>
             <th>Matched by</th>
             <th>Added (UTC)</th>
@@ -76,6 +80,7 @@ watch(() => state.matrix, loadMatrix, { immediate: true });
           <tr v-for="customer in state.matrix.customers" :key="customer.customer">
             <td class="strong">{{ customer.customer }}</td>
             <td class="number">{{ customer.pairs.toLocaleString() }}</td>
+            <td class="number" :class="{ warn: customer.severalTheaters }">{{ customer.severalTheaters.toLocaleString() }}</td>
             <td class="number" :class="{ warn: customer.unresolved }">{{ customer.unresolved.toLocaleString() }}</td>
             <td class="mono muted">{{ customer.matchedBy }}</td>
             <td class="muted">{{ customer.matchedAt }}</td>
@@ -91,6 +96,30 @@ watch(() => state.matrix, loadMatrix, { immediate: true });
           </tr>
         </tbody>
       </table>
+    </section>
+
+    <section v-if="state.matrix.severalTheaters.length" class="card">
+      <div class="card-header">
+        <span class="card-title">SHARC cinemas with several theaters</span>
+        <span class="muted">in the matrix with all of them; often an old and a new record of one cinema</span>
+      </div>
+      <div v-for="[customer, pairings] in severalByCustomer" :key="customer" class="group">
+        <h2>{{ customer }}</h2>
+        <table class="list">
+          <thead>
+            <tr>
+              <th>SHARC Kino ID</th>
+              <th>{{ customer }} theater IDs</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="pairing in pairings" :key="pairing.sharcKinoId">
+              <td class="mono">{{ pairing.sharcKinoId }}</td>
+              <td class="mono">{{ pairing.customerTheaterIds }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <section v-if="state.matrix.unresolved.length" class="card">

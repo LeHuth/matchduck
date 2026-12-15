@@ -1,6 +1,7 @@
 //! The one command surface of the app. The Tauri shell and the dev server both
 //! forward `(command, JSON args)` here, so the UI talks to the same code either way.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -28,7 +29,7 @@ use crate::fill_details::{self, FillDetails};
 use crate::json_file;
 use crate::knowledge::{KnowledgeEntry, KnowledgeStore};
 use crate::matching::{self, MatchSpec};
-use crate::matrix::{self, CustomerSource, CustomerSummary, MatrixOverview};
+use crate::matrix::{self, CustomerSource, CustomerSummary, FillSource, MatrixOverview};
 use crate::reference::{
     self, IssueAssessmentChange, IssueVerdict, ReferenceIssue, ReferenceOverview, ReferenceSource, ReferenceStore,
 };
@@ -58,6 +59,7 @@ pub struct Session {
     backup_problem: Mutex<Option<String>>,
     /// Counts the assistant's changes over MCP, so the UI can poll for them cheaply and reload.
     assistant_changes: AtomicU64,
+    focus_undo: Mutex<HashMap<(String, String), FocusUndo>>,
     clock: Box<dyn Fn() -> DateTime<Utc> + Send + Sync>,
 }
 
@@ -117,6 +119,11 @@ struct MatchArgs {
 #[derive(Deserialize)]
 struct CustomerArgs {
     source: CustomerSource,
+}
+
+#[derive(Deserialize)]
+struct FillSourceArgs {
+    source: FillSource,
 }
 
 #[derive(Deserialize)]
@@ -205,6 +212,21 @@ struct DecideFillArgs {
     customer: String,
     theater_id: String,
     decision: DecisionChange,
+}
+
+// Keep the original decision on the server, including its provenance and timestamp.
+struct FocusUndo {
+    run: String,
+    before: Option<fill::Decided>,
+    after: fill::Decided,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FocusDecisionArgs {
+    customer: String,
+    theater_id: String,
+    decision: Option<DecisionChange>,
 }
 
 #[derive(Deserialize)]
@@ -318,6 +340,7 @@ impl Session {
             mcp_url: None,
             backup_problem: Mutex::new(None),
             assistant_changes: AtomicU64::new(0),
+            focus_undo: Mutex::default(),
             clock: Box::new(Utc::now),
         })
     }
@@ -379,6 +402,10 @@ impl Session {
             "addToMatrix" => {
                 let args: CustomerArgs = parse(command, args)?;
                 to_json(self.add_to_matrix(&args.source)?)
+            }
+            "addFillToMatrix" => {
+                let args: FillSourceArgs = parse(command, args)?;
+                to_json(self.add_fill_to_matrix(&args.source)?)
             }
             "removeFromMatrix" => {
                 let args: CustomerNameArgs = parse(command, args)?;
@@ -449,6 +476,10 @@ impl Session {
             "decideFill" => {
                 let args: DecideFillArgs = parse(command, args)?;
                 to_json(self.decide_fill(&args.customer, &args.theater_id, args.decision)?)
+            }
+            "focusDecision" => {
+                let args: FocusDecisionArgs = parse(command, args)?;
+                to_json(self.focus_decision(&args.customer, &args.theater_id, args.decision)?)
             }
             "assessFillDifference" => {
                 let args: AssessFillArgs = parse(command, args)?;
@@ -632,6 +663,13 @@ impl Session {
         })
     }
 
+    pub fn add_fill_to_matrix(&self, source: &FillSource) -> Result<CustomerSummary> {
+        self.upgrade_fill_tables()?;
+        self.database.with_connection(Access::Write, |connection| {
+            matrix::add_from_fill(connection, source)
+        })
+    }
+
     pub fn suggest_theater_source(&self, table: &str) -> Result<TheaterSource> {
         self.database.with_connection(Access::Read, |connection| {
             theater_source::suggest(&Catalog::read(connection)?, table)
@@ -712,6 +750,50 @@ impl Session {
         self.database.with_connection(Access::Read, |connection| {
             reference_details::details(connection, &store, key)
         })
+    }
+
+    /// One undo per theater, so Back still works after the notification disappears.
+    fn focus_decision(
+        &self,
+        customer: &str,
+        theater_id: &str,
+        decision: Option<DecisionChange>,
+    ) -> Result<DecidedFill> {
+        let mut history = self.focus_undo.lock().unwrap_or_else(|e| e.into_inner());
+        let key = (customer.trim().to_ascii_lowercase(), theater_id.trim().to_owned());
+        let mut replacement = None;
+        let result = self.change_fill_row(theater_id, |connection, store| {
+            let index = store.position(customer).ok_or_else(|| fill::no_customer(customer))?;
+            let current = store.customers[index].decisions.get(&key.1).cloned();
+            let run = connection.query_row(
+                &format!("SELECT CAST(ran_at AS VARCHAR) FROM {} WHERE lower(customer) = lower(?)", fill::RUNS_TABLE),
+                [&store.customers[index].name],
+                |row| row.get::<_, String>(0),
+            )?;
+            if let Some(change) = decision {
+                let definition = fill::decide(connection, store, customer, theater_id, change)?;
+                let after = definition.decisions.get(&key.1).cloned()
+                    .ok_or_else(|| Error::Match("Choose a number or reject it.".into()))?;
+                replacement = Some(FocusUndo { run, before: current, after });
+                Ok(definition)
+            } else {
+                let saved = history.get(&key)
+                    .filter(|saved| saved.run == run && current.as_ref() == Some(&saved.after))
+                    .ok_or_else(|| Error::Match("This decision has changed. Reload the review before continuing.".into()))?;
+                fill::decide(connection, store, customer, theater_id, DecisionChange::Clear)?;
+                let definition = &mut store.customers[index];
+                if let Some(previous) = &saved.before {
+                    definition.decisions.insert(key.1.clone(), previous.clone());
+                }
+                Ok(definition.clone())
+            }
+        })?;
+        if let Some(saved) = replacement {
+            history.insert(key, saved);
+        } else {
+            history.remove(&key);
+        }
+        Ok(result)
     }
 
     /// A person's assessment of a difference, which settles it at once; None removes the
@@ -1594,6 +1676,21 @@ mod tests {
             .unwrap();
         assert_eq!(decided.customer.counts.assistant_decisions, 1);
         assert_eq!(decided.customer.counts.to_fill_assistant, 1);
+        let override_args = json!({"customer":"Kunde","theaterId":"1","decision":{"kind":"reject"}});
+        let undo_args = json!({"customer":"Kunde","theaterId":"1","decision":null});
+        session.handle("focusDecision", override_args.clone()).unwrap();
+        let restored = session.handle("focusDecision", undo_args.clone()).unwrap();
+        assert_eq!(restored["row"]["decision"], json!(decided.row.decision));
+        assert!(session.handle("focusDecision", undo_args.clone()).is_err());
+        session.handle("focusDecision", override_args).unwrap();
+        session.decide_fill("Kunde", "1", DecisionChange::Clear).unwrap();
+        assert!(session.handle("focusDecision", undo_args.clone()).is_err());
+        session.handle("focusDecision", json!({"customer":"Kunde","theaterId":"1","decision":{"kind":"reject"}})).unwrap();
+        let reopened = session.handle("focusDecision", undo_args).unwrap();
+        assert!(reopened["row"]["decision"].is_null());
+        session
+            .assistant_decide_fill("kunde", "1", DecisionChange::Accept { ffa_nr: 4101 }, "Same address, the operator's name.")
+            .unwrap();
         session
             .assistant_assess_fill("kunde", "2", Some(AssessmentVerdict::ReferenceRight), "The reference has it in two sources.")
             .unwrap();

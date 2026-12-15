@@ -60,9 +60,9 @@ From the code:
   its `excel` extension from duckdb.org on first use (`file_import.rs`).
 - **The review is days of work.** `docs/VS_FFA_PERCENTAGE.json` lists 852 to
   2,464 theaters without a number per database.
-- **The matrix can't see the fill.** It matches the customer's dump with SHARC
-  on the FFA number (`matrix.rs`), and the dump has no filled numbers. It
-  needs a new dump after the scripts ran, or the fill result.
+- **The matrix from a match can't see the fill.** It matches the customer's
+  dump with SHARC on the FFA number (`matrix.rs`), and the dump has no filled
+  numbers. It needs a new dump after the scripts ran, or the fill result.
 - **The export needs no change.** Every `UPDATE` is guarded per row, and the
   duplicate check covers what the VS trigger `TRG_Theater_Update` rejects.
 
@@ -161,9 +161,12 @@ share existed and the file exchange proved too much for the ops users.
 - **How the app reaches the ops users**, and how a later build replaces it.
   The manifest carries the app version, and a difference is a warning. Not
   decided here.
-- **The matrix from the fill result.** Parked. The decisions file's `result`
-  holds each theater's final number, so nothing collected now is missing
-  later.
+- **The matrix from the fill result.** Built on 2026-12-14 for a customer
+  that has a run on this machine: **Add to matrix** on the Fill page pairs by
+  `matchduck_fill.current_ffa`, or else `matchduck_fill_result.ffa_nr`
+  (`matrix::add_from_fill`). Still parked: the matrix from a collected
+  decisions file alone, without the run. Its `result` holds each theater's
+  final number, so nothing collected now is missing later.
 - **The same cinema decided differently for two customers.** Nothing compares
   customers yet. The collected decisions files make it possible later.
 - **A flat export of the reference** for Excel, from the view `ffa_reference`.

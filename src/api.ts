@@ -11,6 +11,7 @@ import type {
   FillDecision,
   FillDetails,
   FillRow,
+  FillSource,
   FillStatus,
   ImportPlan,
   ImportResult,
@@ -81,6 +82,7 @@ export const api = {
   saveAsTable: (name: string, sql: string) => call<{ table: string }>("saveAsTable", { name, sql }),
   matrixOverview: () => call<MatrixOverview>("matrixOverview"),
   addToMatrix: (source: CustomerSource) => call<CustomerSummary>("addToMatrix", { source }),
+  addFillToMatrix: (source: FillSource) => call<CustomerSummary>("addFillToMatrix", { source }),
   removeFromMatrix: (customer: string) => call<MatrixOverview>("removeFromMatrix", { customer }),
   suggestTheaterSource: (table: string) => call<TheaterSource>("suggestTheaterSource", { table }),
   referenceOverview: () => call<ReferenceOverview>("referenceOverview"),
@@ -103,6 +105,8 @@ export const api = {
   runFill: (customer: string, source: TheaterSource) => call<FillCustomer>("runFill", { customer, source }),
   fillRows: (customer: string, status: FillStatus) => call<FillRow[]>("fillRows", { customer, status }),
   fillDetails: (customer: string, theaterId: string) => call<FillDetails>("fillDetails", { customer, theaterId }),
+  focusDecision: (customer: string, theaterId: string, decision: FillDecision | null) =>
+    call<{ row: FillRow; customer: FillCustomer }>("focusDecision", { customer, theaterId, decision }),
   decideFill: (customer: string, theaterId: string, decision: FillDecision | { kind: "clear" }) =>
     call<{ row: FillRow; customer: FillCustomer }>("decideFill", { customer, theaterId, decision }),
   assessFillDifference: (customer: string, theaterId: string, assessment: { verdict: AssessmentVerdict; note?: string } | null) =>

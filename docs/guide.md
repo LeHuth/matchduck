@@ -59,18 +59,19 @@ the differences between the sources.
 
 ### Run the fill
 
-1. In the sidebar, click **Fill**, and then click **Add customer**.
+1. In the sidebar, click **Fill**, and then click **Add customer**. If a
+   customer is already there, click **More actions** (the **…** button) >
+   **Add customer**.
 1. In the **Table** list, select the customer's `Theater` table. Check the
    **Customer** name, and then click **Run**.
 
-   The counts show how many theaters have a number, were filled
-   automatically, wait for review, have no match, or differ from the
-   reference.
+   The counts on the tabs show how many theaters wait for review, were filled
+   automatically, differ from the reference, have no match, or have a number.
 
-1. Read the sentence under the counts. It says how many of the theaters that
-   already have a number the matcher would have set to another number. If there
-   are any, click **See them under Differ.** and look at those theaters before
-   you trust the automatic fills.
+1. Point at the **i** next to the customer, and read the matcher check. It
+   says how many of the theaters that already have a number the matcher would
+   have set to another number. If there are any, click **See them under
+   Differ.** and look at those theaters before you trust the automatic fills.
 
 If the reference changes after a run, for example because you reload a source,
 the customer card says so. Click **Run again**; until then the counts, the
@@ -103,6 +104,39 @@ The **Match** column says how a candidate relates to the theater:
 | same address, other name | Another cinema in the same building, or a renamed one. | Accept it if the cinema was renamed. |
 | number in use | Another theater of the customer already has the number. | matchduck asks again when you accept. Click **Accept anyway** for a real duplicate. |
 | number disputed | The sources disagree about the number. | Look the number up under **Differences** on the **Reference** page first. |
+
+### Review in Focus mode
+
+To decide the open theaters one at a time with the keyboard, click **Focus
+mode** on the **Review** tab. Focus mode shows one theater with its
+candidates, says why the theater needs a person, and marks in orange what
+differs from the theater. After each decision, it moves on to the next
+theater.
+
+| Key | What it does |
+| --- | --- |
+| **1** to **9** | Accepts the candidate with that number. |
+| **F** | Moves to the **FFA number** field. **Enter** accepts the number, and **Esc** leaves the field. |
+| **N** | Leaves the theater without a number. |
+| **Y** | Accepts the number that the assistant suggests, or confirms the assistant's decision. |
+| **D** | Opens the details. |
+| **S** | Copies the theater's name and town, to look the cinema up on the web. |
+| **C** | Copies a line that names the theater, to give to Claude. |
+| **Left arrow** | Goes back to the previous theater. |
+| **Right arrow** | Skips the theater. A skipped theater stays open. |
+| **Enter** | Accepts a number that another theater already has, after matchduck asks. |
+| **Esc** | Exits Focus mode. |
+
+To give the theater a number that isn't among the candidates, press **F**,
+enter the number, and then press **Enter**.
+
+After a decision, **Undo** shows at the bottom for a few seconds. To change an
+earlier decision, go back to the theater, and click **Undo**.
+
+Focus mode steps through the theaters that still need a person: the undecided
+ones, and the ones that only the assistant decided. The top of the window
+shows how far you are. You can exit at any time; when you open Focus mode
+again, it starts with the first theater that is still open.
 
 ### Export the script
 
@@ -144,8 +178,8 @@ values:
 
 If `skipped` is higher than you expect, the database has changed since the
 dump. Import a new dump, and on the **Fill** page click **Run again**. If the
-new tables have other names, click **Change the tables** (the pencil icon)
-first. Your decisions are kept.
+new tables have other names, click **More actions** (the **…** button) >
+**Change tables** first. Your decisions are kept.
 
 To take the numbers back, run the undo script. It sets a theater back to `0`
 while it still holds the number that the fill script wrote.
@@ -219,7 +253,8 @@ To prepare a customer, follow these steps:
    [Let Claude do the review](../README.md#let-claude-do-the-review). The
    package carries Claude's decisions, and the ops user confirms or replaces
    them.
-1. On the **Fill** page, select the customer, and click **Create package**.
+1. On the **Fill** page, select the customer, and click **Share** > **Create
+   package**.
    Select a folder.
 
    matchduck saves `CUSTOMER_package_DATE.matchduck` there. If the reference
@@ -260,7 +295,8 @@ numbers on your PC, follow these steps:
 1. Send the whole export folder to the coordinator.
 
 To save your decisions without exporting, for example before you change many
-of them, click **Save decisions** on the customer card of the **Fill** page.
+of them, click **Share** > **Save decisions** on the customer card of the
+**Fill** page.
 
 ### Set a backup folder
 
@@ -302,8 +338,8 @@ decisions of all customers as they were at that time.
   your backup folder.
 - **You opened the wrong package**, for example another customer's or an old
   one. Ask the coordinator for the right package. To remove the wrong
-  customer, select it on the **Fill** page, and click **Remove** (the trash
-  icon).
+  customer, select it on the **Fill** page, and click **More actions** (the
+  **…** button) > **Remove customer**.
 
 In each case, finish with these steps:
 
@@ -368,8 +404,8 @@ A theater that the customer marks as closed is left alone and listed under
 
 Each run also tests the matcher on the theaters that already have a number. It
 treats them as if they had none, applies the same rules, and compares the
-result with the real number. The sentence under the counts reports how many it
-would have set to the number they have, how many to another number, and how
+result with the real number. The matcher check behind the **i** next to the
+customer reports how many it would have set to the number they have, how many to another number, and how
 many it would have left open.
 
 Another number doesn't always mean that the matcher is wrong: the customer's

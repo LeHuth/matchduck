@@ -43,7 +43,8 @@ see the tables, query information_schema.columns or run SHOW ALL TABLES. Relatio
 tables are foreign keys; list them with SELECT * FROM duckdb_constraints(). matchduck manages \
 all primary, unique, and foreign keys itself, so don't change them. The view matching_matrix \
 pairs SHARC Kino IDs (sharc_kino_id) with each customer's theater ID, one column per customer; \
-its pairs are in matchduck_matches, ambiguous candidates in matchduck_unresolved. Changes you make with the \
+a SHARC cinema with several theaters of a customer lists them all in its cell, such as '38, 4657'. \
+Its pairs are in matchduck_matches, ambiguous candidates in matchduck_unresolved. Changes you make with the \
 query tool are saved in the user's database.
 
 The fill review. matchduck fills in missing FFA numbers (the German film board's cinema numbers) in a \
@@ -1056,7 +1057,8 @@ mod tests {
         assert_eq!((&candidate["ffaNr"], &candidate["source"]), (&json!(4101), &json!("REF")));
         assert_eq!(field(&candidate["sourceRows"]["rows"][0][0]["fields"], "Kino Name"), json!("Orbit"));
         assert_eq!(details["numbers"][0]["holders"][0]["name"], json!("Orbit"));
-        assert_eq!(field(&details["numbers"][0]["holders"][0]["rows"][0]["rows"][0][0]["fields"], "Kino Name"), json!("Orbit"));
+        let holder = &details["numbers"][0]["holders"][0];
+        assert_eq!((&holder["rows"], &holder["rowsIn"]), (&json!([]), &json!("candidates")));
         assert!(details["facts"].is_array(), "{details}");
         assert_eq!(details["numbers"][0]["status"], json!("single"));
 

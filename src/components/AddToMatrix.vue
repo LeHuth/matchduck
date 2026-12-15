@@ -77,7 +77,8 @@ function swapSides() {
     </div>
     <div class="actions">
       <span class="muted">
-        Only clear 1:1 pairs go in; ambiguous ones are listed on the Matrix page. Adding {{ source.customer || "a customer" }}
+        A SHARC cinema may get several theaters; a theater that matches several SHARC cinemas is left out and listed on
+        the Matrix page. Adding {{ source.customer || "a customer" }}
         again replaces its pairs.
       </span>
       <button class="pill active" :disabled="!complete || state.addingToMatrix" @click="addToMatrix({ ...source })">

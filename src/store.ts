@@ -5,12 +5,14 @@ import type {
   AssessmentVerdict,
   Backup,
   CustomerSource,
+  CustomerSummary,
   ExportResult,
   ExportTarget,
   FillCustomer,
   FillDecision,
   FillDetails,
   FillRow,
+  FillSource,
   FillStatus,
   ImportOutcome,
   ImportPlan,
@@ -74,7 +76,7 @@ export const state = reactive({
     /** The last match the builder wrote; "Add to matrix" pairs its tables again. */
     lastMatch: null as MatchSpec | null,
   },
-  matrix: { customers: [], unresolved: [] } as MatrixOverview,
+  matrix: { customers: [], unresolved: [], severalTheaters: [] } as MatrixOverview,
   addingToMatrix: false,
   reference: { sources: [], numbers: { total: 0, confirmed: 0, single: 0, disputed: 0 }, issues: [] } as ReferenceOverview,
   /** A reference command runs; it rebuilds the reference tables. */
@@ -325,18 +327,35 @@ export async function refreshMatrix() {
   state.matrix = await api.matrixOverview();
 }
 
+const matrixNotice = (summary: CustomerSummary) =>
+  `${summary.customer}: ${summary.pairs.toLocaleString()} pairs in the matrix` +
+  (summary.severalTheaters ? `, ${summary.severalTheaters.toLocaleString()} SHARC cinemas with several theaters` : "") +
+  (summary.unresolved ? `, ${summary.unresolved.toLocaleString()} ambiguous ones left out (see Matrix).` : ".");
+
 /** Pairs the customer's theaters with SHARC cinemas; reports the counts as a notice. */
 export async function addToMatrix(source: CustomerSource) {
   if (state.addingToMatrix) return;
   state.addingToMatrix = true;
   try {
-    const summary = await api.addToMatrix(source);
-    state.notice =
-      `${summary.customer}: ${summary.pairs.toLocaleString()} pairs in the matrix` +
-      (summary.unresolved ? `, ${summary.unresolved.toLocaleString()} ambiguous ones left out (see Matrix).` : ".");
+    state.notice = matrixNotice(await api.addToMatrix(source));
     await Promise.all([refreshMatrix(), refreshTables()]);
   } catch (error) {
     state.notice = errorMessage(error);
+  } finally {
+    state.addingToMatrix = false;
+  }
+}
+
+/** Like `addToMatrix`, by the numbers of the customer's fill; returns the error, if any. */
+export async function addFillToMatrix(source: FillSource): Promise<string | null> {
+  if (state.addingToMatrix) return "The matrix is still being updated.";
+  state.addingToMatrix = true;
+  try {
+    state.notice = matrixNotice(await api.addFillToMatrix(source));
+    await Promise.all([refreshMatrix(), refreshTables()]);
+    return null;
+  } catch (error) {
+    return errorMessage(error);
   } finally {
     state.addingToMatrix = false;
   }
@@ -539,6 +558,19 @@ function putFillRow(result: { row: FillRow; customer: FillCustomer }) {
 
 /** A review theater a person still has to look at: undecided, or decided only by the assistant. */
 export const awaitsPerson = (row: FillRow) => !row.decision || (row.decision.by === "assistant" && !row.decision.confirmed);
+
+/** In Focus mode, null restores the decision that preceded this person's choice. */
+export async function focusDecision(theaterId: string, decision: FillDecision | null): Promise<string | null> {
+  const customer = state.fill.selected;
+  if (!customer) return "Choose a customer first.";
+  try {
+    const result = await api.focusDecision(customer, theaterId, decision);
+    if (customer === state.fill.selected) putFillRow(result);
+    return null;
+  } catch (error) {
+    return errorMessage(error);
+  }
+}
 
 /** Stores a person's decision for a theater of the selected customer; returns the error, or null. */
 export async function decideFill(theaterId: string, decision: FillDecision | { kind: "clear" }): Promise<string | null> {

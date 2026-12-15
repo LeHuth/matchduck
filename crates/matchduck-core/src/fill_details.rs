@@ -887,15 +887,18 @@ mod tests {
         let disputed = number.issues.iter().find(|issue| issue.kind == IssueKind::NumberDisputed).unwrap();
         assert_eq!(reference::issue(&connection, &references, &disputed.key).unwrap().key, disputed.key);
         assert!(disputed.between_two_cinemas && disputed.assessment.is_none());
-        assert_eq!(details.blocking, [disputed.key.clone()]);
+        let same_cinema = number.issues.iter().find(|issue| issue.kind == IssueKind::CinemaDisputed).unwrap();
+        assert_eq!(details.blocking, [disputed.key.clone(), same_cinema.key.clone()]);
 
-        reference::assess(
-            &connection,
-            &mut references,
-            &disputed.key,
-            Some(reference::IssueAssessmentChange { verdict: reference::IssueVerdict::BothRight, note: None }),
-        )
-        .unwrap();
+        for key in &details.blocking {
+            reference::assess(
+                &connection,
+                &mut references,
+                key,
+                Some(reference::IssueAssessmentChange { verdict: reference::IssueVerdict::BothRight, note: None }),
+            )
+            .unwrap();
+        }
         reference::reassess(&connection, &references).unwrap();
         let settled = super::details(&connection, &store, &references, "KD", "1").unwrap();
         assert!(settled.blocking.is_empty(), "{:?}", settled.blocking);

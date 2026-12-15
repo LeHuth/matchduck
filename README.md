@@ -48,7 +48,9 @@ and aim. Rust runs every query, and Vue only shows what Rust returns.
 - **Fill**: compares a customer's theaters with the reference and puts each in
   one of five states: has a number, differs from the reference, filled
   automatically, in review, or no match. Click **Add customer**, pick the
-  customer's theater table, and click **Run**.
+  customer's theater table, and click **Run**. With a customer there, **Add
+  customer** is under **More actions** (the **…** button) on the customer
+  card.
   - matchduck never changes a number that a theater already has. Where that
     number disagrees with the reference, the theater is listed under **Differ**,
     for someone to check in the customer's database. The view
@@ -117,14 +119,16 @@ and aim. Rust runs every query, and Vue only shows what Rust returns.
     reference that differs from the coordinator's is a warning.
   - **Customer package** (`<customer>_package_<date>.matchduck`): one
     customer's tables, its fill definition, and the decisions made so far,
-    such as Claude's. **Create package** on the customer card writes it, from
+    such as Claude's. **Share** > **Create package** on the customer card
+    writes it, from
     a run that is up to date. Opening it needs the reference, runs the fill,
     keeps the decisions already there and adds the package's where there are
     none, and warns where the run differs from the coordinator's.
   - **Decisions file** (`<customer>_ffa_fill_<date>_decisions.json`): every
     export writes it. It holds the customer's decisions and assessments, each
     with its time and the theater it was made about, and every number the
-    script sets. **Save decisions** on the customer card writes the same file
+    script sets. **Share** > **Save decisions** on the customer card writes
+    the same file
     on its own, as `<customer>_decisions_<date>.json`. Opening it backs up
     the decisions there and brings the file's back: **Load, the file wins**
     or **Load, keep mine** where they differ from the ones there, or **Load**
@@ -143,11 +147,22 @@ and aim. Rust runs every query, and Vue only shows what Rust returns.
   - The pairs come from the raw rows of both tables, not from the collapsed
     match result, so a second theater with the same FFA number isn't hidden. A
     SHARC cinema with several screens is still one pair.
-  - Only clear 1:1 pairs go into the matrix. A SHARC cinema that matches
-    several theaters of the customer, or a theater that matches several SHARC
-    cinemas, is left out and listed with the reason, to resolve in the data.
+  - A SHARC cinema that matches several theaters of the customer, such as an
+    old and a new record of one cinema, pairs with all of them: its cell lists
+    the IDs, `38, 4657`. The **Matrix** page counts and lists these cinemas.
+  - A theater that matches several SHARC cinemas is left out and listed with
+    the reason, to resolve in the data.
   - Adding a customer again replaces its pairs, so importing a new export and
     adding it again refreshes the customer.
+  - A customer whose dump still lacks numbers goes in from its fill: **Share**
+    > **Add to matrix** on the customer card of the **Fill** page asks for
+    the SHARC
+    table, its FFA number column, and its Kino ID column. Each theater pairs
+    by the number it has, or else by the one the fill sets, including numbers
+    the assistant accepted that nobody confirmed yet. The matrix keeps the
+    pairs as they were then; after more decisions or a new run, add the
+    customer again. The customer goes in under its name on the Fill page, so
+    remove an entry added under another name from the Query page.
   - In SQL and Beekeeper: the view `matching_matrix` has one row per SHARC Kino
     ID and one column per customer; `matchduck_matches` holds the pairs and
     `matchduck_unresolved` the ambiguous candidates. IDs are stored as text.
@@ -359,7 +374,8 @@ To start:
 
 To check what Claude decided:
 
-1. On the **Fill** page, click **Reload**, or switch back to the window. The
+1. On the **Fill** page, click **More actions** (the **…** button) >
+   **Reload decisions**, or switch back to the window. The
    customer card says how many decisions and assessments of the assistant
    aren't confirmed yet.
 1. Click **Show them**, or choose **By the assistant** above the list of the
@@ -470,7 +486,8 @@ Every decision and assessment records when it was made (`at`, UTC).
 1. Import the customer's dump with the customer's source prefix.
 1. On the **Fill** page, click **Add customer**, pick the customer's theater
    table, and click **Run**.
-1. Read the self-check under the counts. When the matcher would have set
+1. Read the matcher check: point at the **i** next to the customer. When the
+   matcher would have set
    numbers wrongly, look at those theaters under **Differ** before you trust
    the automatic fills.
 1. Decide the theaters under **Review**, and reject the automatic fills that
@@ -483,8 +500,8 @@ Every decision and assessment records when it was made (`at`, UTC).
 1. To take the numbers back, run the undo script.
 
 After a new dump of the customer, import it, change the customer's tables
-(the pencil next to the customer) if their names changed, and click **Run
-again**. Your decisions are kept.
+(**More actions** > **Change tables**) if their names changed, and click
+**Run again**. Your decisions are kept.
 
 ## Relations
 

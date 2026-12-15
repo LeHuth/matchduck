@@ -3,3 +3,9 @@ dist/
 target/
 src-tauri/gen/
 .DS_Store
+
+# Team files with cinema and customer data
+*.matchduck
+*_decisions_*.json
+*_decisions.json
+docs/VS/

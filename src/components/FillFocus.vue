@@ -5,9 +5,20 @@ import FillDetailsDialog from "./FillDetailsDialog.vue";
 import FillNumberField from "./FillNumberField.vue";
 import ReferenceIssueDialog from "./ReferenceIssueDialog.vue";
 import ReferenceIssueItem from "./ReferenceIssueItem.vue";
-import { awaitsPerson, closeFillFocus, confirmFill, decideFill, openFillDetails, refreshReference, state } from "../store";
+import { api } from "../api";
+import {
+  awaitsPerson,
+  closeFillFocus,
+  confirmFill,
+  decideFill,
+  focusDecision,
+  errorMessage,
+  openFillDetails,
+  refreshReference,
+  state,
+} from "../store";
 import { differs } from "../textDiffers";
-import type { FillCandidate, FillDecision, FillRow, FillVerdict } from "../types";
+import type { DetailOtherTheater, FillCandidate, FillDecision, FillRow, FillVerdict } from "../types";
 
 /**
  * The review of the selected customer, one theater at a time over the whole window, for working through it
@@ -37,6 +48,7 @@ const error = ref<string | null>(null);
 const confirming = ref<number | null>(null);
 /** The last thing done, shown for a few seconds; a decision can be undone, a confirmation can't. */
 const lastDone = ref<{ position: number; text: string; undoable: boolean } | null>(null);
+const numberField = ref<InstanceType<typeof FillNumberField> | null>(null);
 let lastDoneTimer: ReturnType<typeof setTimeout> | undefined;
 
 const accepted = computed(() => (row.value?.decision?.kind === "accept" ? row.value.decision.ffaNr : null));
@@ -169,9 +181,12 @@ const candidateCards = computed(() => {
   });
 });
 
-watch(position, () => {
+/** Which way the last move went, so the next theater slides in from that side. */
+const direction = ref<"forward" | "back">("forward");
+watch(position, (now, before) => {
   confirming.value = null;
   error.value = null;
+  direction.value = now < before ? "back" : "forward";
 });
 
 function showLastDone(done: { position: number; text: string; undoable: boolean } | null) {
@@ -197,7 +212,7 @@ function decide(decision: FillDecision) {
   if (!theater) return;
   const text =
     decision.kind === "accept" ? `Accepted ${decision.ffaNr} for ${theaterName(theater)}` : `${theaterName(theater)} left without a number`;
-  void act(() => decideFill(theater.theaterId, decision), text, true);
+  void act(() => focusDecision(theater.theaterId, decision), text, true);
 }
 
 /** Y: takes the AI's decision, accepting the number it suggests or confirming what it decided. */
@@ -242,6 +257,34 @@ const disputes = computed(() => {
   );
 });
 
+/** The customer's theaters that have or would get the proposed number, read from the details like the disputes above. */
+const holders = ref<DetailOtherTheater[]>([]);
+const holdersError = ref<string | null>(null);
+const holderRelations = ["candidateNumber", "getsCandidateNumber"];
+watch(
+  // numberInUse is read directly, not through issueOf: a row whose first issue is another one (e.g. a
+  // sameAddress candidate) can still have its number in use, and the "number in use" badge shows for it.
+  () =>
+    [
+      row.value?.theaterId,
+      Boolean(row.value?.numberInUse || row.value?.reason?.includes("would get it as well")),
+    ] as const,
+  async ([theaterId, wanted]) => {
+    holders.value = [];
+    holdersError.value = null;
+    const customer = state.fill.selected;
+    if (!customer || !theaterId || !wanted) return;
+    try {
+      const details = await api.fillDetails(customer, theaterId);
+      if (row.value?.theaterId !== theaterId) return;
+      holders.value = details.otherTheaters.filter((other) => holderRelations.includes(other.relation));
+    } catch (failure) {
+      if (row.value?.theaterId === theaterId) holdersError.value = `Couldn't read the theaters with this number: ${errorMessage(failure)}`;
+    }
+  },
+  { immediate: true },
+);
+
 /** A click on a candidate tile: the same as its number key. */
 function clickCandidate(index: number) {
   if (!busy.value) chooseCandidate(index);
@@ -257,7 +300,11 @@ async function reopen() {
   const theater = row.value;
   if (!theater) return;
   busy.value = true;
-  error.value = await decideFill(theater.theaterId, { kind: "clear" });
+  if (lastDone.value?.position === position.value) showLastDone(null);
+  // A confirmation has no Focus snapshot. Reopening it still clears the confirmed choice.
+  error.value = theater.decision?.by === "assistant"
+    ? await decideFill(theater.theaterId, { kind: "clear" })
+    : await focusDecision(theater.theaterId, null);
   busy.value = false;
 }
 
@@ -267,21 +314,33 @@ async function undo() {
   showLastDone(null);
   position.value = done.position;
   busy.value = true;
-  error.value = await decideFill(queue[done.position], { kind: "clear" });
+  error.value = await focusDecision(queue[done.position], null);
   busy.value = false;
 }
 
-/** Copies the line that tells Claude which theater to look at; the bar's status says what was copied. */
-async function copyForClaude() {
+/** Copies the text; the bar's status says what was copied. */
+async function copy(text: string, failure: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showLastDone({ position: position.value, text: `Copied “${text}”`, undoable: false });
+  } catch {
+    error.value = failure;
+  }
+}
+
+/** Copies the line that tells Claude which theater to look at. */
+function copyForClaude() {
   const theater = row.value;
   if (!theater) return;
   const line = `matchduck review item ${state.fill.selected} ${theater.theaterId}`;
-  try {
-    await navigator.clipboard.writeText(line);
-    showLastDone({ position: position.value, text: `Copied “${line}”`, undoable: false });
-  } catch {
-    error.value = `Couldn't copy. Give Claude this line: ${line}`;
-  }
+  void copy(line, `Couldn't copy. Give Claude this line: ${line}`);
+}
+
+/** Copies the theater's name and town, to look the cinema up on the web. */
+function copyNameAndTown() {
+  const theater = row.value;
+  if (!theater) return;
+  void copy([theater.name, theater.city].filter(Boolean).join(" "), "Couldn't copy the name and town.");
 }
 
 /** The keys of the screen, for the legend; a key that does nothing for the shown theater is greyed out. */
@@ -290,8 +349,10 @@ const keyLegend = computed(() => {
   const shown = Boolean(row.value);
   return [
     { key: candidates > 1 ? `1–${Math.min(candidates, 9)}` : "1", action: "accept", available: decidable.value && candidates > 0 },
+    { key: "F", action: "type number", available: decidable.value },
     { key: "N", action: "no number", available: decidable.value },
     { key: "Y", action: suggested.value !== null ? "accept AI" : "confirm", available: confirmable.value || (suggested.value !== null && decidable.value) },
+    { key: "S", action: "copy name", available: shown },
     { key: "C", action: "copy ID", available: shown },
     { key: "D", action: "details", available: shown },
     { key: "← →", action: "back/skip", available: position.value > 0 || position.value < queue.length },
@@ -317,9 +378,11 @@ function onKey(event: KeyboardEvent) {
   else if (key === "enter" && confirming.value !== null) decide({ kind: "accept", ffaNr: confirming.value });
   else if (/^[1-9]$/.test(key)) chooseCandidate(Number(key) - 1);
   else if (key === "n") noNumber();
+  else if (key === "f") numberField.value?.focus();
+  else if (key === "s") copyNameAndTown();
   else if (key === "y") takeAssistantDecision();
   else if (key === "d") void openFillDetails(row.value.theaterId);
-  else if (key === "c") void copyForClaude();
+  else if (key === "c") copyForClaude();
   else return;
   event.preventDefault();
 }
@@ -352,162 +415,201 @@ onBeforeUnmount(() => {
     </div>
 
     <main class="stage">
-      <section v-if="!queue.length" class="card done">
-        <h1>Nothing to decide</h1>
-        <p class="muted">Every theater in the review has a decision by a person, or one by the AI that a person confirmed.</p>
-        <div><button class="pill active" @click="closeFillFocus">Exit</button></div>
-      </section>
-
-      <section v-else-if="position >= queue.length" class="card done">
-        <h1>That was the last one</h1>
-        <p class="muted">
-          {{ decidedCount.toLocaleString() }} of {{ queue.length.toLocaleString() }} decided.
-          <template v-if="decidedCount < queue.length">
-            The {{ (queue.length - decidedCount).toLocaleString() }} you skipped are still open; go back to them, or exit.
-          </template>
-        </p>
-        <div class="done-actions">
-          <button class="pill" @click="back"><ArrowLeft :size="13" /> Back</button>
-          <button class="pill active" @click="closeFillFocus">Exit</button>
-        </div>
-      </section>
-
-      <section v-else-if="!row" class="card done">
-        <p class="muted">This theater is no longer in the review; a new run may have changed it.</p>
-        <div><button class="pill active" @click="next">Next <ArrowRight :size="13" /></button></div>
-      </section>
-
-      <article v-else class="card theater">
-        <section class="issue-banner">
-          <span class="issue-title">{{ issue?.title ?? "Needs a person" }}</span>
-          <p>{{ issue?.hint ?? row.reason ?? "The run found no number it is sure of." }}</p>
+      <Transition :name="`turn-${direction}`" mode="out-in">
+        <section v-if="!queue.length" key="empty" class="card done">
+          <h1>Nothing to decide</h1>
+          <p class="muted">Every theater in the review has a decision by a person, or one by the AI that a person confirmed.</p>
+          <div><button class="pill active" @click="closeFillFocus">Exit</button></div>
         </section>
 
-        <section class="block">
-          <div class="block-head">
-            <span class="eyebrow">Target</span>
+        <section v-else-if="position >= queue.length" key="end" class="card done">
+          <h1>That was the last one</h1>
+          <p class="muted">
+            {{ decidedCount.toLocaleString() }} of {{ queue.length.toLocaleString() }} decided.
+            <template v-if="decidedCount < queue.length">
+              The {{ (queue.length - decidedCount).toLocaleString() }} you skipped are still open; go back to them, or exit.
+            </template>
+          </p>
+          <div class="done-actions">
+            <button class="pill" @click="back"><ArrowLeft :size="13" /> Back</button>
+            <button class="pill active" @click="closeFillFocus">Exit</button>
+          </div>
+        </section>
+
+        <section v-else-if="!row" :key="`gone-${position}`" class="card done">
+          <p class="muted">This theater is no longer in the review; a new run may have changed it.</p>
+          <div><button class="pill active" @click="next">Next <ArrowRight :size="13" /></button></div>
+        </section>
+
+        <article v-else :key="row.theaterId" class="card theater">
+          <section class="issue-banner">
+            <span class="issue-title">{{ issue?.title ?? "Needs a person" }}</span>
+            <p>{{ issue?.hint ?? row.reason ?? "The run found no number it is sure of." }}</p>
+          </section>
+
+          <section class="block">
+            <div class="block-head">
+              <span class="eyebrow">Target</span>
+              <span class="spacer" />
+              <button class="pill" title="Copy the name and town, to look the cinema up on the web" @click="copyNameAndTown">
+                <Copy :size="13" /> Copy name and town <kbd>S</kbd>
+              </button>
+              <button class="pill" title="The theater's and the candidates' full rows" @click="openFillDetails(row.theaterId)">
+                <Info :size="13" /> Details <kbd>D</kbd>
+              </button>
+            </div>
+            <div class="target">
+              <div class="target-record">
+                <div class="muted">{{ state.fill.selected }}, ID <span class="mono">{{ row.theaterId }}</span></div>
+                <div class="target-name"><span :class="{ issue: targetIssue('name') }">{{ row.name || "no name" }}</span></div>
+                <div class="muted">
+                  <span :class="{ issue: targetIssue('street') }">{{ row.street }}</span>,
+                  <span :class="{ issue: targetIssue('town') }">{{ town(row.postalCode, row.city) }}</span>
+                </div>
+              </div>
+              <div class="target-ffa">
+                <span class="muted">FFA</span>
+                <span class="mono" :class="{ issue: targetIssue('ffa') }">
+                  <span class="muted">{{ row.currentFfa ?? "empty" }}</span> →
+                  <Transition name="swap" mode="out-in">
+                    <span :key="outcome.text" class="outcome" :class="outcome.kind">{{ outcome.text }}</span>
+                  </Transition>
+                </span>
+                <span class="muted">{{ outcome.label }}</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="block">
+            <div class="block-head">
+              <span class="eyebrow">Candidates</span>
+            </div>
+            <p v-if="!row.candidates.length" class="muted">No reference cinema comes close; type the number if you know it.</p>
+            <div v-if="row.candidates.length" class="sides">
+              <div
+                v-for="{ candidate, index, marks, comparison, involved } in candidateCards"
+                :key="candidateKey(candidate)"
+                class="side"
+                :style="{ '--order': index }"
+                :class="{
+                  right: accepted === candidate.ffaNr && !assistantOpen,
+                  suggested: (accepted === candidate.ffaNr && assistantOpen) || suggested === candidate.ffaNr,
+                  involved,
+                  clickable: decidable,
+                }"
+                :role="decidable ? 'button' : undefined"
+                :tabindex="decidable ? 0 : undefined"
+                :title="decidable ? `Accept ${candidate.ffaNr}` : undefined"
+                @click="clickCandidate(index)"
+                @keydown.enter.space.prevent.stop="clickCandidate(index)"
+              >
+                <div class="side-head">
+                  <kbd v-if="index < 9">{{ index + 1 }}</kbd>
+                  <span class="side-source">{{ candidate.source }}</span>
+                  <span class="mono muted">ID {{ candidate.id }}</span>
+                  <span class="spacer" />
+                  <span class="mono side-ffa" :class="{ issue: marks.ffa }">{{ candidate.ffaNr }}</span>
+                </div>
+                <div><span :class="{ issue: marks.name }">{{ candidate.name || "no name" }}</span></div>
+                <div class="muted">
+                  <span :class="{ issue: marks.street }">{{ candidate.street }}</span>,
+                  <span :class="{ issue: marks.town }">{{ town(candidate.postalCode, candidate.city) }}</span>
+                </div>
+                <div class="comparison" :class="{ warn: comparison.startsWith('Differs') }">{{ comparison }}</div>
+                <div class="side-foot">
+                  <span class="match" :title="`Score ${candidate.score.toFixed(2)}`">{{ verdicts[candidate.verdict] }}</span>
+                  <span v-if="candidate.numberStatus === 'disputed'" class="warn">number disputed</span>
+                  <span v-if="inUse(candidate.ffaNr)" class="warn" :title="inUseWarning(candidate.ffaNr)">number in use</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <Transition name="reveal">
+            <section v-if="holders.length || holdersError" class="block">
+              <div class="block-head">
+                <span class="eyebrow">{{ holders.length > 1 ? `Theaters with this number ${holders.length}` : "Theater with this number" }}</span>
+              </div>
+              <p v-if="holdersError" class="error">{{ holdersError }}</p>
+              <div v-if="holders.length" class="sides">
+                <div v-for="holder in holders" :key="holder.theaterId" class="side">
+                  <div class="side-head">
+                    <span class="side-source">{{ state.fill.selected }}</span>
+                    <span class="mono muted">ID {{ holder.theaterId }}</span>
+                    <span class="spacer" />
+                    <span class="mono side-ffa">{{ holder.currentFfa ?? holder.getsFfa }}</span>
+                  </div>
+                  <div>{{ holder.name || "no name" }}</div>
+                  <div class="muted">{{ holder.street }}, {{ town(holder.postalCode, holder.city) }}</div>
+                  <div class="side-foot">
+                    <span class="match">{{ holder.relation === "candidateNumber" ? "has the number" : "would get the number" }}</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </Transition>
+
+          <Transition name="reveal">
+            <section v-if="disputes.length" class="block">
+              <div class="block-head">
+                <span class="eyebrow">{{ disputes.length === 1 ? "Dispute" : `Disputes ${disputes.length}` }}</span>
+              </div>
+              <ul class="disputes">
+                <ReferenceIssueItem v-for="dispute in disputes" :key="dispute.key" :issue="dispute" />
+              </ul>
+            </section>
+          </Transition>
+
+          <section
+            v-if="row.decision"
+            class="decision"
+            :class="{ clickable: suggestionAcceptable }"
+            :role="suggestionAcceptable ? 'button' : undefined"
+            :tabindex="suggestionAcceptable ? 0 : undefined"
+            :title="suggestionAcceptable ? `Accept ${suggested}` : undefined"
+            @click="clickSuggestion"
+            @keydown.enter.space.prevent.stop="clickSuggestion"
+          >
+            <div class="decision-head">
+              <Bot v-if="row.decision.by === 'assistant'" :size="15" class="decision-icon" />
+              <span class="strong">{{ decisionHeadline }}</span>
+              <span class="muted">{{ decisionStatus }}</span>
+              <span class="spacer" />
+              <kbd v-if="suggestionAcceptable">Y</kbd>
+              <button v-if="confirmable" class="pill active" :disabled="busy" @click="confirm">
+                <Check :size="13" /> Confirm <kbd>Y</kbd>
+              </button>
+              <!-- A suggestion writes nothing, so there is nothing to undo; another choice replaces it. -->
+              <button v-else-if="suggested === null" class="pill" :disabled="busy" @click="reopen"><Undo2 :size="13" /> Undo</button>
+            </div>
+            <p v-if="row.decision.note" class="decision-note">{{ row.decision.note }}</p>
+
+          </section>
+
+          <Transition name="reveal">
+            <div v-if="confirming !== null" class="confirm">
+              <span class="warn">{{ inUseWarning(confirming) }} Give it to this theater as well?</span>
+              <span class="spacer" />
+              <button class="pill active" :disabled="busy" @click="decide({ kind: 'accept', ffaNr: confirming })">
+                Accept anyway <kbd>Enter</kbd>
+              </button>
+              <button class="pill" @click="confirming = null">Cancel <kbd>Esc</kbd></button>
+            </div>
+          </Transition>
+
+          <div v-if="decidable" class="actions">
+            <kbd>F</kbd>
+            <FillNumberField ref="numberField" :disabled="busy" @accept="accept" />
             <span class="spacer" />
-            <button class="pill" title="The theater's and the candidates' full rows" @click="openFillDetails(row.theaterId)">
-              <Info :size="13" /> Details <kbd>D</kbd>
+            <button v-if="row.decision?.kind !== 'reject'" class="pill" :disabled="busy" @click="decide({ kind: 'reject' })">
+              No number <kbd>N</kbd>
             </button>
           </div>
-          <div class="target">
-            <div class="target-record">
-              <div class="muted">{{ state.fill.selected }}, ID <span class="mono">{{ row.theaterId }}</span></div>
-              <div class="target-name"><span :class="{ issue: targetIssue('name') }">{{ row.name || "no name" }}</span></div>
-              <div class="muted">
-                <span :class="{ issue: targetIssue('street') }">{{ row.street }}</span>,
-                <span :class="{ issue: targetIssue('town') }">{{ town(row.postalCode, row.city) }}</span>
-              </div>
-            </div>
-            <div class="target-ffa">
-              <span class="muted">FFA</span>
-              <span class="mono" :class="{ issue: targetIssue('ffa') }">
-                <span class="muted">{{ row.currentFfa ?? "empty" }}</span> →
-                <span class="outcome" :class="outcome.kind">{{ outcome.text }}</span>
-              </span>
-              <span class="muted">{{ outcome.label }}</span>
-            </div>
-          </div>
-        </section>
-
-        <section class="block">
-          <div class="block-head">
-            <span class="eyebrow">Candidates</span>
-          </div>
-          <p v-if="!row.candidates.length" class="muted">No reference cinema comes close; type the number if you know it.</p>
-          <div v-if="row.candidates.length" class="sides">
-            <div
-              v-for="{ candidate, index, marks, comparison, involved } in candidateCards"
-              :key="candidateKey(candidate)"
-              class="side"
-              :class="{
-                right: accepted === candidate.ffaNr && !assistantOpen,
-                suggested: (accepted === candidate.ffaNr && assistantOpen) || suggested === candidate.ffaNr,
-                involved,
-                clickable: decidable,
-              }"
-              :role="decidable ? 'button' : undefined"
-              :tabindex="decidable ? 0 : undefined"
-              :title="decidable ? `Accept ${candidate.ffaNr}` : undefined"
-              @click="clickCandidate(index)"
-              @keydown.enter.space.prevent.stop="clickCandidate(index)"
-            >
-              <div class="side-head">
-                <kbd v-if="index < 9">{{ index + 1 }}</kbd>
-                <span class="side-source">{{ candidate.source }}</span>
-                <span class="mono muted">ID {{ candidate.id }}</span>
-                <span class="spacer" />
-                <span class="mono side-ffa" :class="{ issue: marks.ffa }">{{ candidate.ffaNr }}</span>
-              </div>
-              <div><span :class="{ issue: marks.name }">{{ candidate.name || "no name" }}</span></div>
-              <div class="muted">
-                <span :class="{ issue: marks.street }">{{ candidate.street }}</span>,
-                <span :class="{ issue: marks.town }">{{ town(candidate.postalCode, candidate.city) }}</span>
-              </div>
-              <div class="comparison" :class="{ warn: comparison.startsWith('Differs') }">{{ comparison }}</div>
-              <div class="side-foot">
-                <span class="match" :title="`Score ${candidate.score.toFixed(2)}`">{{ verdicts[candidate.verdict] }}</span>
-                <span v-if="candidate.numberStatus === 'disputed'" class="warn">number disputed</span>
-                <span v-if="inUse(candidate.ffaNr)" class="warn" :title="inUseWarning(candidate.ffaNr)">number in use</span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section v-if="disputes.length" class="block">
-          <div class="block-head">
-            <span class="eyebrow">{{ disputes.length === 1 ? "Dispute" : `Disputes ${disputes.length}` }}</span>
-          </div>
-          <ul class="disputes">
-            <ReferenceIssueItem v-for="dispute in disputes" :key="dispute.key" :issue="dispute" />
-          </ul>
-        </section>
-
-        <section
-          v-if="row.decision"
-          class="decision"
-          :class="{ clickable: suggestionAcceptable }"
-          :role="suggestionAcceptable ? 'button' : undefined"
-          :tabindex="suggestionAcceptable ? 0 : undefined"
-          :title="suggestionAcceptable ? `Accept ${suggested}` : undefined"
-          @click="clickSuggestion"
-          @keydown.enter.space.prevent.stop="clickSuggestion"
-        >
-          <div class="decision-head">
-            <Bot v-if="row.decision.by === 'assistant'" :size="15" class="decision-icon" />
-            <span class="strong">{{ decisionHeadline }}</span>
-            <span class="muted">{{ decisionStatus }}</span>
-            <span class="spacer" />
-            <kbd v-if="suggestionAcceptable">Y</kbd>
-            <button v-if="confirmable" class="pill active" :disabled="busy" @click="confirm">
-              <Check :size="13" /> Confirm <kbd>Y</kbd>
-            </button>
-            <!-- A suggestion writes nothing, so there is nothing to undo; another choice replaces it. -->
-            <button v-else-if="suggested === null" class="pill" :disabled="busy" @click="reopen"><Undo2 :size="13" /> Undo</button>
-          </div>
-          <p v-if="row.decision.note" class="decision-note">{{ row.decision.note }}</p>
-
-        </section>
-
-        <div v-if="confirming !== null" class="confirm">
-          <span class="warn">{{ inUseWarning(confirming) }} Give it to this theater as well?</span>
-          <span class="spacer" />
-          <button class="pill active" :disabled="busy" @click="decide({ kind: 'accept', ffaNr: confirming })">
-            Accept anyway <kbd>Enter</kbd>
-          </button>
-          <button class="pill" @click="confirming = null">Cancel <kbd>Esc</kbd></button>
-        </div>
-
-        <div v-if="decidable" class="actions">
-          <FillNumberField :disabled="busy" @accept="accept" />
-          <span class="spacer" />
-          <button v-if="row.decision?.kind !== 'reject'" class="pill" :disabled="busy" @click="decide({ kind: 'reject' })">
-            No number <kbd>N</kbd>
-          </button>
-        </div>
-        <p v-if="error" class="error">{{ error }}</p>
-      </article>
+          <Transition name="reveal">
+            <p v-if="error" class="error">{{ error }}</p>
+          </Transition>
+        </article>
+      </Transition>
     </main>
 
     <footer class="nav">
@@ -524,10 +626,12 @@ onBeforeUnmount(() => {
         <Copy :size="13" /> Copy ID for Claude <kbd>C</kbd>
       </button>
       <span class="spacer" />
-      <div v-if="lastDone" class="last-done" role="status">
-        <span>{{ lastDone.text }}</span>
-        <button v-if="lastDone.undoable" class="pill" :disabled="busy" @click="undo"><Undo2 :size="13" /> Undo</button>
-      </div>
+      <Transition name="reveal" mode="out-in">
+        <div v-if="lastDone" :key="lastDone.text" class="last-done" role="status">
+          <span>{{ lastDone.text }}</span>
+          <button v-if="lastDone.undoable" class="pill" :disabled="busy" @click="undo"><Undo2 :size="13" /> Undo</button>
+        </div>
+      </Transition>
       <span class="spacer" />
       <dl class="key-legend" aria-label="Keys">
         <div v-for="entry in keyLegend" :key="entry.key" :class="{ unavailable: !entry.available }">
@@ -544,11 +648,98 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .focus {
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   position: relative;
   display: grid;
   grid-template-rows: auto auto 1fr auto;
   height: 100%;
   background: var(--canvas);
+  animation: focus-in 240ms var(--ease-out);
+}
+
+@keyframes focus-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+/* Moving on slides the theater out to the side it goes and the next one in from the other; Back reverses it.
+   Short, so working through the review by keyboard never waits on it. */
+.turn-forward-enter-active,
+.turn-back-enter-active {
+  transition:
+    opacity 180ms ease-out,
+    transform 220ms var(--ease-out);
+}
+
+.turn-forward-leave-active,
+.turn-back-leave-active {
+  transition:
+    opacity 110ms ease-in,
+    transform 110ms ease-in;
+}
+
+.turn-forward-enter-from,
+.turn-back-leave-to {
+  opacity: 0;
+  transform: translateX(28px);
+}
+
+.turn-forward-leave-to,
+.turn-back-enter-from {
+  opacity: 0;
+  transform: translateX(-28px);
+}
+
+/* A part that appears on the shown theater (a dispute read later, the in-use question, the last action) eases in. */
+.reveal-enter-active {
+  transition:
+    opacity 180ms ease-out,
+    transform 220ms var(--ease-out);
+}
+
+.reveal-leave-active {
+  transition: opacity 120ms ease-in;
+}
+
+.reveal-enter-from {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+.reveal-leave-to {
+  opacity: 0;
+}
+
+.swap-enter-active,
+.swap-leave-active {
+  transition:
+    opacity 120ms ease,
+    transform 160ms var(--ease-out);
+}
+
+.swap-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+.swap-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+/* The candidates rise in one after another. "backwards" lets go of the transform afterwards, so the hover lift works. */
+.theater .side {
+  animation: rise 260ms var(--ease-out) backwards;
+  animation-delay: calc(60ms + var(--order, 0) * 45ms);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 
 h1 {
@@ -599,11 +790,11 @@ p {
   display: block;
   height: 100%;
   background: var(--primary);
-  transition: width 200ms ease;
+  transition: width 420ms var(--ease-out);
 }
 
 .stage {
-  overflow: auto;
+  overflow: hidden auto;
   padding: var(--space-xl) var(--space-lg);
 }
 
@@ -719,7 +910,9 @@ p {
   font-weight: 500;
 }
 
+/* Inline-block, so the swap of a changed outcome can move it. */
 .outcome {
+  display: inline-block;
   font-weight: 500;
 }
 
@@ -860,6 +1053,7 @@ p {
   display: flex;
   align-items: center;
   gap: var(--space-xxs);
+  transition: opacity 160ms ease;
 }
 
 .key-legend dt,

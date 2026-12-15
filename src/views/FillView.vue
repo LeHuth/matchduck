@@ -1,12 +1,31 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { Check, Focus, Info, Package, Pencil, Plus, RefreshCw, RotateCw, Save, Trash2, Undo2 } from "lucide-vue-next";
+import {
+  Check,
+  ChevronDown,
+  Ellipsis,
+  Focus,
+  Grid3x3,
+  Info,
+  Package,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCw,
+  Save,
+  Share2,
+  Trash2,
+  Undo2,
+} from "lucide-vue-next";
+import ActionMenu from "../components/ActionMenu.vue";
 import FillCustomerDialog from "../components/FillCustomerDialog.vue";
 import FillDetailsDialog from "../components/FillDetailsDialog.vue";
 import FillExport from "../components/FillExport.vue";
+import FillMatrixDialog from "../components/FillMatrixDialog.vue";
 import FillNumberField from "../components/FillNumberField.vue";
 import FillDifferItem from "../components/FillDifferItem.vue";
 import FillReviewItem from "../components/FillReviewItem.vue";
+import InfoPopover from "../components/InfoPopover.vue";
 import SelectMenu from "../components/SelectMenu.vue";
 import { ROW_LIMIT } from "../api";
 import { pickDirectory } from "../pickFiles";
@@ -37,6 +56,7 @@ import type {
   FillDecision,
   FillRow,
   FillStatus,
+  MenuItem,
 } from "../types";
 
 const tabs: { status: FillStatus; label: string; count: keyof FillCounts; note: string }[] = [
@@ -92,6 +112,7 @@ type Scope = "all" | "open" | "assistant";
 
 /** null: closed; "new": adding; otherwise the customer whose tables are edited. */
 const editing = ref<FillCustomer | "new" | null>(null);
+const addingToMatrix = ref(false);
 const confirmingRemove = ref(false);
 const confirmingAll = ref(false);
 const confirmError = ref<string | null>(null);
@@ -106,7 +127,6 @@ const busyRows = reactive(new Set<string>());
 const fill = state.fill;
 const customer = selectedFillCustomer;
 const referenceEmpty = computed(() => !state.reference.numbers.total);
-const tab = computed(() => tabs.find((candidate) => candidate.status === fill.tab) ?? tabs[0]);
 const rows = computed(() => fill.rows[fill.tab] ?? null);
 const cutOff = computed(() => (rows.value?.length ?? 0) >= ROW_LIMIT);
 
@@ -216,6 +236,53 @@ async function writeFile(what: "package" | "decisions") {
   written.value = { what, ...(await (what === "package" ? createPackage(directory) : saveDecisions(directory))) };
 }
 
+const shareItems = computed<MenuItem[]>(() => {
+  const noRun = fill.running || !customer.value?.ranAt;
+  return [
+    {
+      label: "Create package",
+      icon: Package,
+      title: "Save the customer's tables and decisions as one file, for the person who fills this customer",
+      disabled: noRun || state.teamWorking,
+      action: () => void writeFile("package"),
+    },
+    {
+      label: "Save decisions",
+      icon: Save,
+      title: "Save the customer's decisions as one file; every export saves it too",
+      disabled: noRun || state.teamWorking,
+      action: () => void writeFile("decisions"),
+    },
+    {
+      label: "Add to matrix",
+      icon: Grid3x3,
+      title: "Pair the theaters with SHARC cinemas by the numbers they have and the ones the fill sets",
+      disabled: noRun,
+      action: () => (addingToMatrix.value = true),
+    },
+  ];
+});
+
+const moreItems = computed<MenuItem[]>(() => [
+  {
+    label: "Reload decisions",
+    icon: RotateCw,
+    title: "Load the decisions again, for example after the assistant changed them",
+    disabled: fill.running || fill.reloading,
+    action: () => void reloadFill(),
+  },
+  { label: "Change tables", icon: Pencil, disabled: fill.running, action: () => (editing.value = customer.value) },
+  { label: "Add customer", icon: Plus, disabled: fill.running, action: () => (editing.value = "new") },
+  {
+    label: "Remove customer",
+    icon: Trash2,
+    disabled: fill.running,
+    danger: true,
+    separated: true,
+    action: () => (confirmingRemove.value = true),
+  },
+]);
+
 async function remove() {
   confirmingRemove.value = false;
   if (customer.value) await removeFillCustomer(customer.value.customer);
@@ -318,42 +385,46 @@ onBeforeUnmount(() => {
             label="Customer"
             @update:model-value="selectFillCustomer"
           />
+          <InfoPopover v-slot="{ close }" :label="`About ${customer.customer} and its run`">
+            <dl class="about">
+              <dt>Tables</dt>
+              <dd v-for="table in theaterSourceTables(customer.source)" :key="table" class="mono">{{ table }}</dd>
+              <dt>Last run</dt>
+              <dd>{{ customer.ranAt ? `${customer.ranAt} (UTC)` : "Not run yet" }}</dd>
+              <template v-if="customer.ranAt">
+                <dt>Matcher check</dt>
+                <dd v-if="customer.check.known">
+                  Of {{ customer.check.known.toLocaleString() }} theaters that already have a number, the matcher would
+                  have set {{ customer.check.correct.toLocaleString() }} to the number they have and
+                  <span :class="{ warn: customer.check.wrong }">{{ customer.check.wrong.toLocaleString() }} to another number</span>,
+                  and left {{ customer.check.undecided.toLocaleString() }} to the review or without a match.
+                  <button v-if="customer.check.wrong" class="link" @click="(close(), showDiffers())">See them under Differ.</button>
+                </dd>
+                <dd v-else>No theater has a number yet, so the matcher can't be checked on this customer.</dd>
+              </template>
+              <template v-if="customer.counts.accepted || customer.counts.rejected || customer.counts.obsolete">
+                <dt>Decisions</dt>
+                <dd>
+                  {{ customer.counts.accepted.toLocaleString() }} accepted, {{ customer.counts.rejected.toLocaleString() }}
+                  rejected.
+                  <template v-if="customer.counts.obsolete">
+                    {{ customer.counts.obsolete.toLocaleString() }} are for theaters that have a number now, or that the
+                    last run didn't read, or assessments of theaters that no longer differ; they have no effect.
+                  </template>
+                </dd>
+              </template>
+            </dl>
+          </InfoPopover>
+          <span class="muted">{{ customer.counts.theaters.toLocaleString() }} theaters</span>
           <span class="spacer" />
           <template v-if="confirmingRemove">
             <button class="pill danger" @click="remove">Remove {{ customer.customer }} and its decisions</button>
             <button class="pill" @click="confirmingRemove = false">Cancel</button>
           </template>
           <template v-else>
-            <button class="icon-button" title="Remove" :disabled="fill.running" @click="confirmingRemove = true">
-              <Trash2 :size="13" />
-            </button>
-            <button class="icon-button" title="Change the tables" :disabled="fill.running" @click="editing = customer">
-              <Pencil :size="13" />
-            </button>
-            <button
-              class="pill"
-              title="Save the customer's tables and decisions as one file, for the person who fills this customer"
-              :disabled="fill.running || state.teamWorking || !customer.ranAt"
-              @click="writeFile('package')"
-            >
-              <Package :size="13" /> Create package
-            </button>
-            <button
-              class="pill"
-              title="Save the customer's decisions as one file; every export saves it too"
-              :disabled="fill.running || state.teamWorking || !customer.ranAt"
-              @click="writeFile('decisions')"
-            >
-              <Save :size="13" /> Save decisions
-            </button>
-            <button
-              class="pill"
-              title="Load the decisions again, for example after the assistant changed them"
-              :disabled="fill.running || fill.reloading"
-              @click="reloadFill"
-            >
-              <RotateCw :size="13" :class="{ spin: fill.reloading }" /> Reload
-            </button>
+            <ActionMenu :items="shareItems" label="Share">
+              <Share2 :size="13" /> Share <ChevronDown :size="13" />
+            </ActionMenu>
             <button
               v-if="!referenceEmpty"
               class="pill"
@@ -363,14 +434,13 @@ onBeforeUnmount(() => {
             >
               <RefreshCw :size="13" /> Run again
             </button>
-            <button class="pill active" :disabled="fill.running" @click="editing = 'new'"><Plus :size="13" /> Add customer</button>
+            <ActionMenu :items="moreItems" label="More actions" icon-only>
+              <Ellipsis :size="13" />
+            </ActionMenu>
           </template>
         </div>
 
-        <div class="meta">
-          <span v-for="table in theaterSourceTables(customer.source)" :key="table" class="mono muted">{{ table }}</span>
-          <span class="muted">{{ customer.ranAt ? `Run ${customer.ranAt} (UTC)` : "Not run yet" }}</span>
-        </div>
+        <p v-if="!customer.ranAt" class="muted">Not run yet.</p>
         <p v-if="customer.problem" class="warn">{{ customer.problem }}</p>
         <p v-else-if="customer.outdated && !referenceEmpty" class="warn">
           The reference changed after this run, so the counts, the review, and the export are from the old reference.
@@ -394,55 +464,6 @@ onBeforeUnmount(() => {
           </p>
         </div>
 
-        <div class="counts">
-          <div class="count">
-            <span class="count-value">{{ customer.counts.theaters.toLocaleString() }}</span>
-            <span class="muted">theaters</span>
-          </div>
-          <div class="count">
-            <span class="count-value">{{ customer.counts.hasNumber.toLocaleString() }}</span>
-            <span class="muted">have a number</span>
-          </div>
-          <div class="count">
-            <span class="count-value">{{ customer.counts.auto.toLocaleString() }}</span>
-            <span class="muted">filled automatically</span>
-          </div>
-          <div class="count">
-            <span class="count-value">{{ customer.counts.review.toLocaleString() }}</span>
-            <span class="muted">to review</span>
-          </div>
-          <div class="count">
-            <span class="count-value">{{ customer.counts.none.toLocaleString() }}</span>
-            <span class="muted">no match</span>
-          </div>
-          <div class="count">
-            <span class="count-value" :class="{ warn: customer.counts.differs }">{{ customer.counts.differs.toLocaleString() }}</span>
-            <span class="muted">differ from the reference</span>
-          </div>
-          <div v-if="customer.counts.closed" class="count">
-            <span class="count-value">{{ customer.counts.closed.toLocaleString() }}</span>
-            <span class="muted">closed, left alone</span>
-          </div>
-        </div>
-
-        <p v-if="customer.check.known" class="check">
-          Of {{ customer.check.known.toLocaleString() }} theaters that already have a number, the matcher would have set
-          {{ customer.check.correct.toLocaleString() }} to the number they have and
-          <span :class="{ warn: customer.check.wrong }">{{ customer.check.wrong.toLocaleString() }} to another number</span>, and left
-          {{ customer.check.undecided.toLocaleString() }} to the review or without a match.
-          <button v-if="customer.check.wrong" class="link" @click="showDiffers">See them under Differ.</button>
-        </p>
-        <p v-else-if="customer.ranAt" class="check muted">
-          No theater has a number yet, so the matcher can't be checked on this customer.
-        </p>
-        <p v-if="customer.counts.accepted || customer.counts.rejected || customer.counts.obsolete" class="muted note">
-          Decisions: {{ customer.counts.accepted.toLocaleString() }} accepted, {{ customer.counts.rejected.toLocaleString() }}
-          rejected.
-          <template v-if="customer.counts.obsolete">
-            {{ customer.counts.obsolete.toLocaleString() }} are for theaters that have a number now, or that the last run
-            didn't read, or assessments of theaters that no longer differ; they have no effect.
-          </template>
-        </p>
         <div v-if="assistantOpen || customer.counts.assistantSuggestions" class="assistant-line">
           <span class="warn">{{ assistantText }}</span>
           <template v-if="confirmingAll">
@@ -459,19 +480,20 @@ onBeforeUnmount(() => {
           </template>
         </div>
         <p v-if="confirmError" class="error">{{ confirmError }}</p>
-      </section>
 
-      <section class="card">
-        <div class="card-header wrap">
+        <div class="card-header wrap list-header">
           <div class="segmented tabs">
             <button
               v-for="option in tabs"
               :key="option.status"
               :class="{ active: fill.tab === option.status }"
+              :title="option.note"
               @click="openTab(option.status)"
             >
               {{ option.label }}
-              <span class="tab-count">{{ (customer.counts[option.count] ?? 0).toLocaleString() }}</span>
+              <span class="tab-count" :class="{ warn: option.status === 'differs' && customer.counts.differs }">
+                {{ (customer.counts[option.count] ?? 0).toLocaleString() }}
+              </span>
             </button>
           </div>
           <span class="spacer" />
@@ -491,7 +513,6 @@ onBeforeUnmount(() => {
           </div>
           <input v-model="filter" class="filter" placeholder="Filter by name, town, or number" spellcheck="false" />
         </div>
-        <p class="muted note tab-note">{{ tab.note }}</p>
         <p v-if="cutOff" class="warn note">
           The list is cut off at the first {{ ROW_LIMIT.toLocaleString() }} theaters by ID, so the filter only searches
           those.
@@ -584,6 +605,7 @@ onBeforeUnmount(() => {
     </template>
 
     <FillCustomerDialog v-if="editing" :customer="editing === 'new' ? null : editing" @close="editing = null" />
+    <FillMatrixDialog v-if="addingToMatrix && customer" :customer="customer.customer" @close="addingToMatrix = false" />
   </div>
   <FillDetailsDialog v-if="fill.details" :docked="docked" :class="{ side: docked }" />
   </div>
@@ -653,16 +675,26 @@ p {
   min-width: 140px;
 }
 
-.meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xxs) var(--space-md);
-  margin-bottom: var(--space-xs);
-  overflow-wrap: anywhere;
+.about {
+  display: grid;
+  gap: var(--space-xxs);
+  margin: 0;
 }
 
-.meta .mono {
+.about dt {
+  color: var(--ink-tertiary);
   font-size: var(--text-caption);
+  font-weight: 500;
+  letter-spacing: 0.4px;
+}
+
+.about dt:not(:first-child) {
+  margin-top: var(--space-xs);
+}
+
+.about dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .warn {
@@ -689,16 +721,8 @@ p.error {
 }
 
 
-.check {
-  margin-top: var(--space-sm);
-}
-
 .note {
   font-size: var(--text-caption);
-}
-
-.check + .note {
-  margin-top: var(--space-xxs);
 }
 
 .tabs {
@@ -708,6 +732,10 @@ p.error {
 .tab-count {
   color: var(--ink-tertiary);
   font-variant-numeric: tabular-nums;
+}
+
+.tab-count.warn {
+  color: var(--warn);
 }
 
 .filter {
@@ -723,16 +751,49 @@ p.error {
   border-color: var(--hairline-strong);
 }
 
-.tab-note {
-  margin-bottom: var(--space-xs);
+.list-header {
+  margin-top: var(--space-sm);
 }
 
+/* As tall as the toggles beside them, which are 6px taller than a control. */
+.list-header .pill,
+.list-header .filter {
+  align-self: stretch;
+  height: auto;
+  min-height: var(--control-height);
+}
+
+/* Theaters as zebra bands from edge to edge of the card, in place of cards. The boxes inside are white
+   with a hairline on every band, so they look the same on white and on grey. */
 .reviews {
   display: grid;
-  gap: var(--space-sm);
-  margin: 0;
+  margin: 0 calc(-1 * var(--space-md));
   padding: 0;
   list-style: none;
+}
+
+.reviews :deep(.item-card) {
+  padding: var(--space-sm) var(--space-md);
+  border: 0;
+  border-radius: 0;
+}
+
+.reviews :deep(.item-card:nth-child(even)) {
+  background: var(--surface-2);
+}
+
+.reviews :deep(.item-card .side:not(.right, .wrong)),
+.reviews :deep(.item-card .item-note) {
+  border: 1px solid var(--hairline);
+  background: var(--surface-1);
+}
+
+.reviews :deep(.item-card .side.own:not(.right)) {
+  border-color: var(--hairline-strong);
+}
+
+.reviews :deep(.item-card.current) {
+  box-shadow: inset 3px 0 0 var(--primary);
 }
 
 .scroll {

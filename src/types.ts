@@ -1,3 +1,5 @@
+import type { Component } from "vue";
+
 export interface Status {
   duckdbVersion: string;
   dataDir: string;
@@ -45,10 +47,20 @@ export interface CustomerSource {
   customerIdColumn: string;
 }
 
+/** A customer that has a fill run, and the SHARC table its theaters pair with. */
+export interface FillSource {
+  customer: string;
+  sharcTable: string;
+  sharcKey: string;
+  sharcIdColumn: string;
+}
+
 export interface CustomerSummary {
   customer: string;
   pairs: number;
   unresolved: number;
+  /** SHARC cinemas paired with more than one of the customer's theaters. */
+  severalTheaters: number;
   matchedBy: string;
   matchedAt: string;
 }
@@ -60,9 +72,18 @@ export interface Unresolved {
   reason: string;
 }
 
+/** A SHARC cinema paired with several theaters of one customer, such as an old and a new record. */
+export interface SeveralTheaters {
+  customer: string;
+  sharcKinoId: string;
+  /** As the matrix cell shows them: "38, 4657". */
+  customerTheaterIds: string;
+}
+
 export interface MatrixOverview {
   customers: CustomerSummary[];
   unresolved: Unresolved[];
+  severalTheaters: SeveralTheaters[];
 }
 
 export interface ColumnInfo {
@@ -598,4 +619,15 @@ export interface SelectOption {
 export interface SelectGroup {
   label: string;
   options: SelectOption[];
+}
+
+/** One action of an ActionMenu. `title` is shown on hover; `separated` draws a line above the item. */
+export interface MenuItem {
+  label: string;
+  action: () => void;
+  icon?: Component;
+  title?: string;
+  disabled?: boolean;
+  danger?: boolean;
+  separated?: boolean;
 }
