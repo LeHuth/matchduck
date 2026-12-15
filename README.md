@@ -580,4 +580,21 @@ can match other files or fail to import.
 cargo test --workspace
 ```
 
-To check the frontend types, run `npx vue-tsc --noEmit`.
+For frontend tests, use Node 22.22.2 or a supported newer LTS release.
+Install the dependencies and headless Chromium once, then run all frontend checks.
+
+```sh
+npm ci
+npx playwright install chromium --only-shell
+npm run test:all
+```
+
+- `npm test` runs the Vitest store and Vue Test Utils component tests in jsdom.
+- `npm run test:types` checks the application, test and configuration types.
+- `npm run test:e2e` builds the Rust dev server and the UI, then runs the
+  Playwright workflows in Chromium. Each test starts its own local server with
+  a fresh temporary data folder and deletes that folder on teardown. No desktop
+  app or running dev server is needed.
+
+Playwright saves traces of failed tests under `test-results/`. Run
+`npx playwright show-trace <path-to-trace.zip>` to inspect a failure.

@@ -9,3 +9,7 @@ src-tauri/gen/
 *_decisions_*.json
 *_decisions.json
 docs/VS/
+
+# Playwright results
+test-results/
+playwright-report/

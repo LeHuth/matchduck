@@ -548,6 +548,7 @@ export async function runFill(customer: string, source: TheaterSource): Promise<
 function putFillRow(result: { row: FillRow; customer: FillCustomer }) {
   const fill = state.fill;
   putFillCustomer(result.customer);
+  if (fill.selected !== result.customer.customer) return;
   for (const rows of Object.values(fill.rows)) {
     if (!rows) continue;
     const index = rows.findIndex((row) => row.theaterId === result.row.theaterId);
@@ -565,7 +566,7 @@ export async function focusDecision(theaterId: string, decision: FillDecision | 
   if (!customer) return "Choose a customer first.";
   try {
     const result = await api.focusDecision(customer, theaterId, decision);
-    if (customer === state.fill.selected) putFillRow(result);
+    putFillRow(result);
     return null;
   } catch (error) {
     return errorMessage(error);
@@ -603,6 +604,7 @@ export async function confirmFill(theaterIds?: string[]): Promise<string | null>
   if (!customer) return null;
   try {
     putFillCustomer(await api.confirmFillDecisions(customer, theaterIds));
+    if (fill.selected !== customer) return null;
     fill.preview = null;
     if (!theaterIds) {
       await loadFillRows(true);
@@ -628,11 +630,12 @@ export async function openFillDetails(theaterId: string) {
   if (!customer) return;
   const details = { theaterId, data: null as FillDetails | null, error: null as string | null };
   fill.details = details;
+  const dialog = fill.details;
   try {
     const data = await api.fillDetails(customer, theaterId);
-    if (fill.details?.theaterId === theaterId && fill.selected === customer) fill.details.data = data;
+    if (fill.details === dialog) dialog.data = data;
   } catch (error) {
-    if (fill.details?.theaterId === theaterId) fill.details.error = errorMessage(error);
+    if (fill.details === dialog) dialog.error = errorMessage(error);
   }
 }
 
