@@ -15,7 +15,7 @@ def build():
     """Builds the dev server from the working tree and returns the binary."""
     print("\n== cargo build -p dev-server")
     subprocess.run(["cargo", "build", "--locked", "-p", "dev-server"], cwd=ROOT, check=True)
-    return ROOT / "target" / "debug" / "dev-server"
+    return ROOT / "target" / "debug" / ("dev-server.exe" if sys.platform == "win32" else "dev-server")
 
 
 class Refused(Exception):

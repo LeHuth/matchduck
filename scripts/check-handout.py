@@ -34,6 +34,8 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT / "target" / "check-handout")
     parser.add_argument("--port", type=int, default=8823)
     options = parser.parse_args()
+    # A Windows console can't print every character of a warning.
+    sys.stdout.reconfigure(errors="replace")
 
     folder = options.folder.resolve()
     if not folder.is_dir():
