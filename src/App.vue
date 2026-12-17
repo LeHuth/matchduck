@@ -45,7 +45,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <FillFocus v-if="state.page === 'fill' && state.fill.focus" />
+  <FillFocus :key="state.fill.focus?.pass" v-if="state.page === 'fill' && state.fill.focus" />
   <div v-else class="layout">
     <TableSidebar />
     <main class="panel">

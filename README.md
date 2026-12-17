@@ -66,6 +66,12 @@ and aim. Rust runs every query, and Vue only shows what Rust returns.
     accept a candidate, type the number, or click **No number**. On
     **Automatic**, **Reject** takes a fill back; on **No match**, you can type a
     number. **Undo** removes a decision.
+  - In **Focus mode**, press **→** or click **Skip** to leave a theater open.
+    Choose **Review skipped** on the Review tab or at the end of a pass to
+    revisit only skipped theaters that still need a decision. Matchduck keeps
+    skips locally for each customer and matching run. Team files don't carry
+    them. For items skipped before this feature, use **Focus mode** to review
+    all open theaters.
   - **Details** on a theater shows what you need for a hard case: every column
     of the theater's row and of each candidate's source rows, such as operator
     changes, notes, and closed flags, who else in the reference has each
@@ -449,6 +455,11 @@ What a settled difference does:
   `matchduck_reference_settled`.
 
 ## Storage
+
+For an in-place upgrade, close Matchduck and back up the entire app data
+folder before installing the new version under the same user account.
+Keep that folder in place. This Focus update uses the existing database,
+customer packages and reference files without conversion.
 
 The app data folder (`%APPDATA%\dev.matchduck.app` on Windows,
 `~/.local/share/dev.matchduck.app/` on Linux) holds the database

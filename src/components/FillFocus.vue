@@ -14,6 +14,9 @@ import {
   focusDecision,
   errorMessage,
   openFillDetails,
+  openFillFocus,
+  skippedReview,
+  skipTheater,
   refreshReference,
   state,
 } from "../store";
@@ -32,7 +35,7 @@ const verdicts: Record<FillVerdict, string> = {
 const UNDO_SHOWN_MS = 6000;
 
 /** Fixed when the screen opens, so a decided theater keeps its place and Back returns to it. */
-const queue = (state.fill.rows.review ?? []).filter(awaitsPerson).map((row) => row.theaterId);
+const queue = state.fill.focus!.ids;
 const position = ref(0);
 const rowsById = computed(() => new Map((state.fill.rows.review ?? []).map((row) => [row.theaterId, row])));
 const row = computed(() => (position.value < queue.length ? (rowsById.value.get(queue[position.value]) ?? null) : null));
@@ -361,7 +364,11 @@ const keyLegend = computed(() => {
 });
 
 const back = () => position.value > 0 && position.value--;
-const next = () => position.value < queue.length && position.value++;
+function next() {
+  if (busy.value || position.value >= queue.length) return;
+  if (row.value && awaitsPerson(row.value)) skipTheater(row.value.theaterId);
+  position.value++;
+}
 
 function onKey(event: KeyboardEvent) {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -402,7 +409,7 @@ onBeforeUnmount(() => {
   <div class="focus">
     <header class="bar">
       <span class="strong">{{ state.fill.selected }}</span>
-      <span class="muted">Review, one theater at a time</span>
+      <span class="muted">{{ state.fill.focus?.skippedOnly ? "Review skipped" : "Review, one theater at a time" }}</span>
       <span class="spacer" />
       <span v-if="queue.length" class="muted">
         {{ Math.min(position + 1, queue.length).toLocaleString() }} of {{ queue.length.toLocaleString() }} ·
@@ -426,13 +433,16 @@ onBeforeUnmount(() => {
           <h1>That was the last one</h1>
           <p class="muted">
             {{ decidedCount.toLocaleString() }} of {{ queue.length.toLocaleString() }} decided.
-            <template v-if="decidedCount < queue.length">
-              The {{ (queue.length - decidedCount).toLocaleString() }} you skipped are still open; go back to them, or exit.
+            <template v-if="skippedReview.length">
+              Skipped theaters are still open.
             </template>
           </p>
           <div class="done-actions">
             <button class="pill" @click="back"><ArrowLeft :size="13" /> Back</button>
-            <button class="pill active" @click="closeFillFocus">Exit</button>
+            <button v-if="skippedReview.length" class="pill active" @click="openFillFocus(true)">
+              Review skipped ({{ skippedReview.length.toLocaleString() }})
+            </button>
+            <button class="pill" @click="closeFillFocus">Exit</button>
           </div>
         </section>
 
@@ -614,7 +624,7 @@ onBeforeUnmount(() => {
 
     <footer class="nav">
       <button class="pill" :disabled="position === 0" @click="back"><ArrowLeft :size="13" /> Back <kbd>←</kbd></button>
-      <button class="pill" :disabled="position >= queue.length" @click="next">
+      <button class="pill" :disabled="busy || position >= queue.length" @click="next">
         {{ row && !awaitsPerson(row) ? "Next" : "Skip" }} <ArrowRight :size="13" /> <kbd>→</kbd>
       </button>
       <button

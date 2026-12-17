@@ -30,7 +30,8 @@ import SelectMenu from "../components/SelectMenu.vue";
 import { ROW_LIMIT } from "../api";
 import { pickDirectory } from "../pickFiles";
 import {
-  awaitsPerson,
+  openReview,
+  skippedReview,
   confirmFill,
   createPackage,
   decideFill,
@@ -157,7 +158,7 @@ const shown = computed(() => {
 });
 
 /** The review theaters the focus screen steps through. */
-const focusCount = computed(() => (fill.rows.review ?? []).filter(awaitsPerson).length);
+const focusCount = computed(() => openReview.value.length);
 
 /** Drawing every theater of a tab at once makes the page slow, so the list grows in steps. */
 const STEP = 50;
@@ -502,9 +503,17 @@ onBeforeUnmount(() => {
             class="pill active"
             title="Decide the open theaters one at a time, in the whole window"
             :disabled="!focusCount || fill.running"
-            @click="openFillFocus"
+            @click="openFillFocus()"
           >
             <Focus :size="13" /> Focus mode {{ focusCount.toLocaleString() }}
+          </button>
+          <button
+            v-if="fill.tab === 'review' && skippedReview.length"
+            class="pill"
+            :disabled="fill.running"
+            @click="openFillFocus(true)"
+          >
+            Review skipped ({{ skippedReview.length.toLocaleString() }})
           </button>
           <div v-if="scopes.length" class="segmented">
             <button v-for="option in scopes" :key="option.value" :class="{ active: scope === option.value }" @click="scope = option.value">

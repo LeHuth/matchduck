@@ -104,7 +104,7 @@ export const state = reactive({
     /** The theater whose details dialog is open, and what loading them gave. */
     details: null as { theaterId: string; data: FillDetails | null; error: string | null } | null,
     /** The review is shown one theater at a time in the whole window, without the rest of the app. */
-    focus: false,
+    focus: null as { ids: string[]; skippedOnly: boolean; pass: number } | null,
   },
   /** The team file waiting in its dialog; nothing changes until it is confirmed. */
   teamFile: null as TeamFile | null,
@@ -643,14 +643,45 @@ export function closeFillDetails() {
   state.fill.details = null;
 }
 
-export function openFillFocus() {
+// Skipping is personal navigation state. Keep it out of shared decisions and packages.
+const skipKey = computed(() => {
+  const customer = selectedFillCustomer.value;
+  return JSON.stringify(["matchduck.skips", customer?.customer, customer?.runStamp ?? customer?.ranAt]);
+});
+const skipped = computed(() => {
+  const key = skipKey.value;
+  const ids = reactive(new Set<string>());
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) ?? "[]");
+    if (Array.isArray(saved)) for (const id of saved) if (typeof id === "string") ids.add(id);
+  } catch {
+    // Storage may be unavailable in the webview.
+  }
+  return ids;
+});
+
+export function skipTheater(id: string) {
+  skipped.value.add(id);
+  try {
+    localStorage.setItem(skipKey.value, JSON.stringify([...skipped.value]));
+  } catch {
+    // Keep skips available in memory for this run.
+  }
+}
+
+export const openReview = computed(() => (state.fill.rows.review ?? []).filter(awaitsPerson));
+export const skippedReview = computed(() => openReview.value.filter(row => skipped.value.has(row.theaterId)));
+
+export function openFillFocus(skippedOnly = false) {
+  const ids = (skippedOnly ? skippedReview : openReview).value.map(row => row.theaterId);
+  if (!ids.length) return;
   state.fill.details = null;
-  state.fill.focus = true;
+  state.fill.focus = { ids, skippedOnly, pass: (state.fill.focus?.pass ?? 0) + 1 };
 }
 
 export function closeFillFocus() {
   state.fill.details = null;
-  state.fill.focus = false;
+  state.fill.focus = null;
 }
 
 export async function removeFillCustomer(name: string) {
@@ -781,7 +812,7 @@ async function showFillCustomer(name: string) {
   fill.customers = await api.fillOverview();
   const known = fill.customers.find((customer) => customer.customer.toLowerCase() === name.toLowerCase());
   selectFillCustomer(known?.customer ?? fill.customers[0]?.customer ?? null);
-  fill.focus = false;
+  fill.focus = null;
   state.page = "fill";
 }
 

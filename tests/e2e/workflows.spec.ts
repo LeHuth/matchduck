@@ -118,3 +118,26 @@ test("exported SQL and decisions include the change made after preview", async (
   expect(await readFile(result.script, "utf8")).toContain("SET [FFANr] = 4101");
   expect(JSON.parse(await readFile(result.decisions, "utf8")).decisions["1"]).toMatchObject({ kind: "accept", ffaNr: 4101 });
 });
+
+test("Skipped Focus survives reload and excludes untouched and decided theaters", async ({ app, page }) => {
+  await fill(app, ["1", "2", "3"].map(id => "('" + id + "', 'Kinowerk', 'Lindenallee 4', 'Musterstadt', '0')").join(","));
+  await page.goto(app.url);
+  const enterFill = () => page.getByRole("button", { name: "Fill", exact: true }).click();
+  await enterFill();
+  await page.getByRole("button", { name: /Focus mode 3/ }).click();
+  await page.getByRole("button", { name: /Skip/ }).click();
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await enterFill();
+  const skipped = page.getByRole("button", { name: "Review skipped (1)", exact: true });
+  await skipped.click();
+  await expect(page.getByText(/1 of 1 ·/)).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await page.locator(".done-actions").getByRole("button", { name: /Review skipped/ }).click();
+  await expect(page.getByRole("article")).toBeVisible();
+  await page.keyboard.press("n");
+  await expect(page.getByText("That was the last one")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: /Focus mode 2/ })).toBeVisible();
+  await expect(skipped).toHaveCount(0);
+});
