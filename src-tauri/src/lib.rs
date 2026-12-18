@@ -1,7 +1,8 @@
 //! Thin Tauri shell: one `call` command forwards to matchduck-core's `Session`,
 //! the same entry point the dev server and the MCP endpoint use.
 
-use std::sync::Arc;
+mod team;
+use std::sync::{Arc, Mutex};
 
 use matchduck_core::Session;
 use serde_json::Value;
@@ -46,6 +47,7 @@ fn mcp_port() -> u16 {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(Arc::new(Mutex::new(team::Team::default())))
         .setup(|app| {
             let port = mcp_port();
             let session = Session::open(app.path().app_data_dir()?)?
@@ -58,7 +60,13 @@ pub fn run() {
             app.manage(session);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call])
+        .invoke_handler(tauri::generate_handler![
+            call,
+            team::team_connect,
+            team::team_request,
+            team::team_disconnect,
+            team::team_discover
+        ])
         .run(tauri::generate_context!())
         .expect("error while running the Tauri application");
 }

@@ -1,0 +1,95 @@
+<script setup lang="ts">
+import { invoke } from "@tauri-apps/api/core";
+import { computed, ref } from "vue";
+import { isTauri } from "../api";
+import {
+  connectTeam, currentConflict, disconnectTeam, discardBlocked, suggestions, team,
+} from "../team";
+
+const props = defineProps<{ customer: string | null }>();
+const name = ref(team.name);
+const address = ref(team.address);
+const pairing = ref("");
+const servers = ref<string[]>([]);
+const error = ref("");
+const finding = ref(false);
+const hints = computed(() => suggestions(props.customer));
+const conflict = computed(currentConflict);
+async function discover() {
+  error.value = "";
+  finding.value = true;
+  try {
+    servers.value = await invoke<string[]>("team_discover");
+    if (servers.value.length === 1) address.value = servers.value[0];
+    if (!servers.value.length) error.value = "No server found. Enter its address manually.";
+  } catch (e) { error.value = String(e); }
+  finally { finding.value = false; }
+}
+async function connect() {
+  error.value = "";
+  try {
+    await connectTeam(name.value, address.value, pairing.value);
+    pairing.value = "";
+  } catch (e) { error.value = String(e); }
+}
+async function disconnect() {
+  try { await disconnectTeam(); }
+  catch (e) { error.value = String(e); }
+}
+</script>
+
+<template>
+  <details v-if="isTauri" class="card collaboration">
+    <summary>
+      Team sync
+      <span class="muted" aria-live="polite">
+        {{ !team.active ? "Off" : team.connected ? team.online + " online" : "Offline · retrying" }}
+        <template v-if="team.active && team.pending.length"> · {{ team.pending.length }} pending</template>
+        <template v-if="team.active && team.blocked"> · Review required</template>
+        <template v-if="hints.length"> · {{ hints.length }} team suggestions</template>
+      </span>
+    </summary>
+    <template v-if="!team.active">
+      <p>Share your new Fill decisions with the paired team across customers. Other reviewers’ choices appear as suggestions.</p>
+      <form @submit.prevent="connect">
+        <label>Your name<input v-model.trim="name" required maxlength="60" /></label>
+        <label>Server<input v-model.trim="address" required placeholder="Host and port" list="team-servers" /></label>
+        <datalist id="team-servers"><option v-for="server in servers" :key="server">{{ server }}</option></datalist>
+        <button type="button" class="pill" :disabled="finding || team.busy" @click="discover">{{ finding ? "Searching…" : "Find servers" }}</button>
+        <label>Pairing code<input v-model.trim="pairing" required type="password" autocomplete="off" /></label>
+        <button class="pill active" :disabled="team.busy || finding">Connect</button>
+      </form>
+      <p class="muted">Reconnect with the same name and code to resume pending changes.</p>
+    </template>
+    <template v-else>
+      <p>{{ team.name }} · {{ team.address }} · {{ customer || "No customer selected" }}
+        <button class="pill" :disabled="team.busy" @click="disconnect">Disconnect</button>
+      </p>
+      <p v-if="team.error || team.storageError" role="alert">{{ team.error }} {{ team.storageError }}</p>
+      <div v-if="team.blocked && team.pending[0]" role="alert">
+        <p>{{ team.blocked }} Sync paused for {{ team.pending[0].customer }} theater {{ team.pending[0].theaterId }}.</p>
+        <p>Your change · {{ team.pending[0].action }} {{ team.pending[0].ffa }}</p>
+        <p v-if="conflict">Team · {{ conflict.actor }} · {{ conflict.action }} {{ conflict.ffa }}</p>
+        <p>Discarding queued changes leaves your local Fill untouched. Review the theater before deciding again.</p>
+        <button class="pill" :disabled="team.busy" @click="discardBlocked">Discard pending changes for this theater</button>
+      </div>
+      <p v-if="hints.length">Check these suggestions in Fill before accepting them.</p>
+      <ul v-if="hints.length">
+        <li v-for="hint in hints" :key="hint.event.id + ':' + hint.target">
+          #{{ hint.target }} · {{ hint.event.name }} · FFA {{ hint.event.ffa }} · {{ hint.event.actor }} ({{ hint.event.customer }})
+        </li>
+      </ul>
+    </template>
+    <p v-if="error" role="alert">{{ error }}</p>
+  </details>
+</template>
+
+<style scoped>
+.collaboration { display: block; }
+summary { cursor: pointer; font-weight: 600; }
+summary span { margin-left: 8px; }
+form { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+label { display: grid; gap: 4px; }
+ul { max-height: 180px; overflow: auto; }
+[role="alert"] { color: #a13a25; }
+</style>

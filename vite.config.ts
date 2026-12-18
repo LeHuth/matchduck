@@ -9,6 +9,9 @@ export default defineConfig({
   server: {
     port: 1450,
     strictPort: true,
+    // Cargo writes the whole workspace's build output under the Vite root.
+    // Tauri handles Rust source changes separately.
+    watch: { ignored: ["**/target/**", "**/src-tauri/**", "**/crates/**"] },
     proxy: { "/api": "http://127.0.0.1:8817" },
   },
   build: { target: "es2022" },

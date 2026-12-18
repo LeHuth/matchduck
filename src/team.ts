@@ -1,0 +1,160 @@
+import { invoke } from "@tauri-apps/api/core";
+import { reactive, shallowReactive } from "vue";
+import type { FillRowDecision } from "./types";
+
+type Target = { customer: string; theaterId: string };
+type Change = Target & { action: "accept" | "reject" | "clear"; ffa: number | null };
+interface TeamEvent extends Change {
+  id: number;
+  actor: string;
+  cinema: string | null;
+  name: string;
+  previousFfa: number | null;
+  at: string;
+  revision: number;
+  targets: Target[];
+}
+interface Pending extends Change {
+  type: "decide";
+  name: string;
+  eventId: string;
+  revision: number;
+}
+type Poll = { hasMore: boolean; directoryRevision: number; online: number; events: TeamEvent[]; cursor: number; error?: string };
+type Reply = { event?: TeamEvent; error?: string; conflict?: boolean };
+export const team = reactive({
+  active: false, connected: false, busy: false, online: 0,
+  name: "", address: "", error: "", blocked: "", storageError: "",
+  pending: [] as Pending[],
+});
+const latest = shallowReactive(new Map<string, TeamEvent>());
+let storageKey = "";
+let directoryRevision: number | undefined;
+let cursor = 0;
+let customer = "";
+let timer: ReturnType<typeof setTimeout> | undefined;
+const key = (t: Target) => JSON.stringify([t.customer.toLowerCase(), t.theaterId]);
+
+export function selectTeamCustomer(value: string | null) {
+  customer = value ?? "";
+}
+
+export function suggestions(current: string | null, theaterId?: string) {
+  if (!current || !team.active) return [];
+  return [...latest.values()].flatMap(event =>
+    event.action === "accept" && event.customer.toLowerCase() !== current.toLowerCase()
+      ? (event.targets ?? []).filter(t => t.customer.toLowerCase() === current.toLowerCase()
+          && (!theaterId || t.theaterId === theaterId)).map(t => ({ target: t.theaterId, event }))
+      : []
+  ).sort((a,b) => b.event.id - a.event.id);
+}
+
+function remember(event: TeamEvent) {
+  if ((latest.get(key(event))?.revision ?? -1) < event.revision) latest.set(key(event), event);
+}
+
+function persist() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(team.pending));
+    team.storageError = "";
+  } catch {
+    team.storageError = "Cannot save the team queue. Keep this window open until it has synced.";
+  }
+}
+
+// Called only after the local save. Each queued edit depends on its predecessor,
+// including when its acknowledgement was lost during a disconnect.
+export function queueDecision(customer: string, theaterId: string, decision: FillRowDecision | null) {
+  if (!team.active) return;
+  const id = key({ customer, theaterId });
+  const previous = [...team.pending].reverse().find(item => key(item) === id);
+  const revision = previous ? previous.revision + 1 : latest.get(id)?.revision ?? 0;
+  team.pending.push({
+    type: "decide", name: team.name, customer, theaterId, eventId: crypto.randomUUID(), revision,
+    action: decision?.kind === "accept" || decision?.kind === "reject" ? decision.kind : "clear",
+    ffa: decision?.kind === "accept" ? decision.ffaNr : null,
+  });
+  persist();
+}
+
+export function discardBlocked() {
+  const item = team.pending[0];
+  if (!item || !team.blocked || team.busy) return;
+  team.pending = team.pending.filter(p => key(p) !== key(item));
+  team.blocked = "";
+  persist();
+}
+
+export function currentConflict() {
+  const item = team.pending[0];
+  return item && latest.get(key(item));
+}
+
+async function cycle() {
+  if (!team.active || team.busy) return;
+  team.busy = true;
+  try {
+    for (;;) {
+      const data = await invoke<Poll>("team_request", {
+        command: { type: "poll", name: team.name, customer, after: cursor },
+      });
+      if (data.error) throw Error(data.error);
+      if (directoryRevision !== undefined && directoryRevision !== data.directoryRevision) {
+        latest.clear();
+        cursor = 0;
+        directoryRevision = data.directoryRevision;
+        continue;
+      }
+      directoryRevision = data.directoryRevision;
+      for (const event of data.events) remember(event);
+      cursor = data.cursor;
+      team.online = data.online;
+      if (!data.hasMore) break;
+    }
+    team.connected = true;
+    team.error = "";
+    for (let i = 0; i < 10 && team.pending.length && !team.blocked; i++) {
+      const reply = await invoke<Reply>("team_request", { command: { ...team.pending[0] } });
+      if (reply.error || !reply.event) {
+        team.blocked = reply.error || "Server did not confirm the decision.";
+        break;
+      }
+      remember(reply.event);
+      team.pending.shift();
+      persist();
+    }
+  } catch (e) {
+    team.error = String(e);
+    team.connected = false;
+  } finally {
+    team.busy = false;
+    timer = setTimeout(cycle, team.connected ? 2000 : 5000);
+  }
+}
+
+export async function connectTeam(name: string, address: string, code: string) {
+  if (team.active || team.busy) return;
+  team.busy = true;
+  try {
+    // Bind persisted edits to both the pairing credential and the reviewer.
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
+    storageKey = "matchduck-team:" + Array.from(new Uint8Array(digest)).join("-") + ":" + name;
+    const pending = JSON.parse(localStorage.getItem(storageKey) ?? "[]") as Pending[];
+    await invoke("team_connect", { address, pairing: code });
+    Object.assign(team, { name, address, active: true, connected: true, pending, error: "", blocked: "" });
+  } finally {
+    team.busy = false;
+  }
+  await cycle();
+}
+
+export async function disconnectTeam() {
+  if (team.busy) return;
+  clearTimeout(timer);
+  team.active = false;
+  team.connected = false;
+  latest.clear();
+  cursor = 0;
+  directoryRevision = undefined;
+  await invoke("team_disconnect");
+}

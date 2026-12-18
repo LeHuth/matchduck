@@ -1,4 +1,5 @@
-import { computed, reactive } from "vue";
+import { queueDecision, selectTeamCustomer } from "./team";
+import { computed, reactive, watch } from "vue";
 import { api, onCommandError } from "./api";
 import { teamFileKind } from "./pickFiles";
 import type {
@@ -116,6 +117,8 @@ export const state = reactive({
   /** fill.json or reference.json isn't valid JSON; the message names the newest backup. */
   brokenFile: null as { kind: Backup["kind"]; message: string } | null,
 });
+
+watch(() => state.page === "fill" ? state.fill.selected : null, selectTeamCustomer);
 
 const BROKEN_FILE = /(?:^|[\\/])(fill|reference)\.json is not valid JSON: /;
 
@@ -568,6 +571,7 @@ export async function focusDecision(theaterId: string, decision: FillDecision | 
   try {
     const result = await api.focusDecision(customer, theaterId, decision);
     putFillRow(result);
+    queueDecision(customer, theaterId, result.row.decision);
     return null;
   } catch (error) {
     return errorMessage(error);
@@ -579,7 +583,9 @@ export async function decideFill(theaterId: string, decision: FillDecision | { k
   const customer = state.fill.selected;
   if (!customer) return null;
   try {
-    putFillRow(await api.decideFill(customer, theaterId, decision));
+    const result = await api.decideFill(customer, theaterId, decision);
+    putFillRow(result);
+    queueDecision(customer, theaterId, result.row.decision);
     return null;
   } catch (error) {
     return errorMessage(error);
@@ -604,7 +610,15 @@ export async function confirmFill(theaterIds?: string[]): Promise<string | null>
   const customer = fill.selected;
   if (!customer) return null;
   try {
+    // Focus and Review confirm an existing AI choice without calling decideFill.
+    // Capture the selected rows before the await, since the user can switch customers.
+    const confirmations = theaterIds
+      ? (fill.rows.review ?? []).flatMap(({ theaterId, decision }) =>
+          theaterIds.includes(theaterId) && decision?.by === "assistant" &&
+          !decision.confirmed && decision.kind !== "suggest" ? [{ theaterId, decision }] : [])
+      : [];
     putFillCustomer(await api.confirmFillDecisions(customer, theaterIds));
+    for (const { theaterId, decision } of confirmations) queueDecision(customer, theaterId, decision);
     if (fill.selected !== customer) return null;
     fill.preview = null;
     if (!theaterIds) {

@@ -8,6 +8,13 @@ database server to set up.
 The app is built with Tauri 2 and Vue 3, like boxoffice-viewer, mail-viewer,
 and aim. Rust runs every query, and Vue only shows what Rust returns.
 
+## Team sync
+
+The desktop Fill page can share decisions across customers linked by the
+[Matchduck directory](crates/sync-server/README.md#run-a-team-session).
+The host dashboard shows connected colleagues, imported decisions and new
+changes. Team sync is optional and off until you pair the app.
+
 ## Features
 
 - **Query** (the start page): match two tables and build one combined table

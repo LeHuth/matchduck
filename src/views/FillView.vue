@@ -17,6 +17,7 @@ import {
   Trash2,
   Undo2,
 } from "lucide-vue-next";
+import TeamPanel from "../components/TeamPanel.vue";
 import ActionMenu from "../components/ActionMenu.vue";
 import FillCustomerDialog from "../components/FillCustomerDialog.vue";
 import FillDetailsDialog from "../components/FillDetailsDialog.vue";
@@ -362,6 +363,7 @@ onBeforeUnmount(() => {
         and leaves the rest to you. A theater that has a number keeps it.
       </p>
     </header>
+    <TeamPanel :customer="fill.selected" />
 
     <section v-if="state.brokenFile?.kind === 'fill' && !fill.customers.length" class="card">
       <div class="card-header">

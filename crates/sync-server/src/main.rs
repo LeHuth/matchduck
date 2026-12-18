@@ -2,6 +2,7 @@
 mod admin;
 mod identity;
 mod incremental;
+mod team;
 use address_match::{Place, PlaceKey, Verdict, compare};
 use matchduck_core::Session;
 use rusqlite::{Connection, params};
@@ -197,7 +198,8 @@ fn import(reference: &Path, files: Vec<PathBuf>) -> Result<(Vec<Record>, Vec<Val
 }
 
 const USAGE:&str="Usage: matchduck-sync [update] DATABASE REFERENCE.matchduck CUSTOMER.matchduck ... [DECISIONS.json ...]
-       matchduck-sync admin DATABASE [PORT]";
+       matchduck-sync admin DATABASE [PORT]
+       matchduck-sync serve DATABASE IP:PORT [ADMIN_PORT]";
 
 fn existing(path: &Path) -> Result<(fs::File, Connection)> {
     let file = fs::OpenOptions::new().read(true).write(true).open(path)?;
@@ -221,8 +223,25 @@ fn existing(path: &Path) -> Result<(fs::File, Connection)> {
 fn main() -> Result<()> {
     let mut args = env::args_os().skip(1).map(PathBuf::from);
     let first = args.next().ok_or(USAGE)?;
-    if first == Path::new("admin") {
+    if first == Path::new("admin") || first == Path::new("serve") {
         let path = args.next().ok_or(USAGE)?;
+        let bind = if first == Path::new("serve") {
+            let addr = args
+                .next()
+                .ok_or(USAGE)?
+                .to_string_lossy()
+                .parse::<std::net::SocketAddr>()?;
+            if !matches!(addr.ip(),std::net::IpAddr::V4(ip) if ip.is_private()||ip.is_loopback())
+                || addr.port() == 0
+            {
+                return Err(
+                    "Choose a specific private IPv4 or loopback address and nonzero port".into(),
+                );
+            }
+            Some(addr)
+        } else {
+            None
+        };
         let port = args
             .next()
             .map(|p| p.to_string_lossy().parse::<u16>())
@@ -232,7 +251,7 @@ fn main() -> Result<()> {
             return Err(USAGE.into());
         }
         let (_guard, mut db) = existing(&path)?;
-        return admin::serve(&mut db, port);
+        return admin::serve(&mut db, port, &path, bind);
     }
     let update = first == Path::new("update");
     let output = if update {

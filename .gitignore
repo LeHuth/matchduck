@@ -6,6 +6,11 @@ src-tauri/gen/
 
 # Team files with cinema and customer data
 *.matchduck
+*.pairing
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
 *_decisions_*.json
 *_decisions.json
 docs/VS/
@@ -13,3 +18,6 @@ docs/VS/
 # Playwright results
 test-results/
 playwright-report/
+
+# Local cinema review evidence
+review-*.jsonl

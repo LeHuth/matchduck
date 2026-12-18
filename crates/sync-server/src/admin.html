@@ -49,6 +49,18 @@ input[type=checkbox]{accent-color:#5e6ad2;width:16px;height:16px}
 #notice.error{background:#fbeceb;color:#a42e2e}
 hr{border:0;border-top:1px solid #e6e7e9;margin:20px 0}
 @media(max-width:850px){#grid{grid-template-columns:1fr}#list{max-height:26vh}nav button{flex-basis:40%}#detail{padding:12px}}
+#team{padding:10px 15px;margin-bottom:16px;gap:10px}
+#team strong{color:#62666f;font-size:13px}
+#team strong::before{content:'';display:inline-block;background:currentColor;border-radius:50%;width:8px;height:8px;margin-right:8px}
+#team strong.online{color:#107657}
+#people{display:contents}
+#people span{background:#edf8f4;border-radius:16px;padding:4px 11px;color:#16604d;overflow-wrap:anywhere}
+#people small{color:#436d62}
+#latest{color:#4550b8;border-color:#aaaee7}
+dl{display:grid;grid-template-columns:110px 1fr;gap:10px}
+dt{color:#62666f}
+dd{margin:0}
+.change{padding:14px 16px;background:#f5f6fa;font-size:17px;border-radius:8px;margin:17px 0}
 </style>
 <header><div class="flex">
 <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#5e6ad2"/><path d="M5 15Q9 18 14 15A6 6 0 1 1 25 12L29 14L24 16Q24 26 14 26Q5 26 5 15" fill="white"/><circle cx="21" cy="11" r="1.5" fill="#515ec8"/></svg>
@@ -58,6 +70,11 @@ hr{border:0;border-top:1px solid #e6e7e9;margin:20px 0}
 <main>
 <div role="status" id="notice">Loading directory…</div>
 <h1>Cinema identities</h1>
+<section class="flex" id="team" aria-label="Team connections">
+<strong id="presence" role="status">Checking connections…</strong>
+<div id="people"></div>
+<button class="push" id="latest" hidden>Show latest decisions</button>
+</section>
 <nav id="tabs" aria-label="Directory views"></nav>
 <div class="flex" id="tools" hidden>
 <input id="search" type="search" placeholder="Search cinemas, addresses, IDs or FFA numbers" aria-label="Search">
@@ -81,6 +98,78 @@ const address=r=>[r.street,r.postal_code,r.city].filter(Boolean).join(' ');
 const source=r=>r.customer||r.source||'Reference';
 const size=40;
 let views={},tab='Directory',items=[],offset=0,revision,locked=false;
+let cursor=0,live=[],imports=[];
+const timeValue=at=>Date.parse(typeof at==='string'?at.replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)$/,'$1T$2Z'):at)||0;
+const when=at=>timeValue(at)?new Date(timeValue(at)).toLocaleString():'Time unknown';
+function decision(e,imported=false){
+  const state=imported?'Imported decisions':'Team decisions';
+  const actor=e.actor==='person'&&imported?'Reviewer name unavailable':e.actor||'Unknown';
+  const verb=({accept:'Accepted',reject:'Rejected',clear:'Cleared',suggest:'Suggested'})[e.action]||e.action;
+  const change=imported?(e.ffa==null?verb:verb+' FFA '+e.ffa):
+    verb+' · FFA '+(e.previousFfa??'—')+' → '+(e.ffa??'—');
+  const title=e.name||e.cinema||'Unnamed cinema';
+  const subtitle=[change,actor,e.customer,when(e.at)].join(' · ');
+  const search=[title,subtitle,state,e.action,e.theaterId,e.cinema,e.at,e.note,e.location].join(' ').toLowerCase();
+  return {title,subtitle,state,search,e,actor,change,imported};
+}
+function decisionDetail(entry){
+  const {e,actor,change,imported,state}=entry;
+  const fields=[
+    ['Decided by',actor],['Recorded',when(e.at)],['Customer',e.customer],
+    ['Theater ID',e.theaterId],['Matchduck ID',e.cinema],['Address',e.location],
+    ['Revision',e.revision],['Note',e.note]
+  ];
+  if(imported&&e.confirmed!=null)fields.push(['Confirmed',e.confirmed?'Yes':'No']);
+  if(e.targets?.length)fields.push(['Related records',e.targets.map(t=>t.customer+' · '+t.theaterId).join(', ')]);
+  return '<span class="tag">'+state+'</span><div class="change">'+escapeText(change)+'</div><dl>'+
+    fields.filter(([,v])=>v!=null&&v!=='').map(([k,v])=>'<dt>'+k+'</dt><dd>'+escapeText(v)+'</dd>').join('')+
+    '</dl>'+(imported?'<small>Imported snapshot. Earlier values and individual reviewer names may be unavailable.</small>':'');
+}
+function historyEntries(){
+  return live.concat(imports).sort((a,b)=>timeValue(b.e.at)-timeValue(a.e.at)||b.e.id-a.e.id);
+}
+function roster(data){
+  const n=data.clients.length;
+  $('presence').textContent=data.enabled?n+' connected':'Team server off';
+  $('presence').className=data.enabled?'online':'';
+  $('people').replaceChildren();
+  for(const client of data.clients){
+    const chip=document.createElement('span');
+    chip.textContent=client.name+' ';
+    chip.title='Connected '+when(client.connectedAt)+' · Last seen '+when(client.lastSeen);
+    const customer=document.createElement('small');
+    customer.textContent=client.customer||'No customer selected';
+    chip.append(customer);
+    $('people').append(chip);
+  }
+}
+async function poll(){
+  let more=false;
+  try{
+    const response=await fetch('/api/team?after='+cursor,{cache:'no-store',signal:AbortSignal.timeout(10000)});
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    roster(data);
+    if(data.events.length){
+      live.push(...data.events.map(e=>decision(e)));
+      if(views.Decisions){
+        views.Decisions=historyEntries();
+        $('decisionsCount').textContent=fmt(views.Decisions.length);
+        if(tab==='Decisions'){
+          if(items.length===0||(!$('search').value&&!$('filter').value&&offset===0&&!$('list').scrollTop&&
+            !$('list').contains(document.activeElement)&&$('list').firstChild?.getAttribute('aria-current')==='true'))find();
+          else $('latest').hidden=false;
+        }
+      }
+    }
+    more=data.events.length===500&&data.cursor>cursor;
+    cursor=data.cursor;
+  }catch{
+    $('presence').textContent='Connection status unavailable · Retrying…';
+    $('presence').className='';
+    $('people').replaceChildren();
+  }finally{setTimeout(poll,more?0:2000)}
+}
 function message(text,error=false){
   $('notice').className=error?'error':'';
   $('notice').textContent=text;
@@ -89,7 +178,12 @@ function prepare(data){
   revision=data.revision;
   $('revision').textContent='Revision '+revision;
   const groups=new Map(), byId=new Map();
-  views={Directory:[],Review:[],Suggestions:[],Activity:[]};
+  imports=data.records.filter(r=>r.customer&&r.decision).map(r=>decision({
+    actor:r.decided_by,customer:r.customer,theaterId:r.theater_id,cinema:r.display_id,
+    name:r.name,action:r.decision,ffa:r.decision_number,at:r.decided_at,note:r.note,
+    location:address(r),confirmed:r.confirmed
+  },true));
+  views={Directory:[],Review:[],Suggestions:[],Decisions:historyEntries(),Activity:[]};
   for(const r of data.records){
     const key=r.uuid||'group-'+r.group_id;
     if(!groups.has(key)) groups.set(key,[]);
@@ -117,21 +211,25 @@ function prepare(data){
   switchTab(tab);
 }
 function switchTab(name){
+  const previousFilter=name===tab?$('filter').value:'';
   tab=name;
   $('tabs').replaceChildren();
   for(const [key,value] of Object.entries(views)){
     const b=document.createElement('button');
     b.innerHTML=key+'<b>'+fmt(value.length)+'</b>';
+    if(key==='Decisions')b.querySelector('b').id='decisionsCount';
     b.setAttribute('aria-pressed',key===tab);
     b.onclick=()=>{ $('search').value='';switchTab(key) };
     $('tabs').append(b);
   }
-  const filters=unique(views[tab].flatMap(e=>tab==='Directory'?e.rows.map(source):[e.state])).sort();
+  const filters=tab==='Decisions'?['Team decisions','Imported decisions']:unique(views[tab].flatMap(e=>tab==='Directory'?e.rows.map(source):[e.state])).sort();
   $('filter').replaceChildren(new Option(tab==='Directory'?'All sources':tab==='Suggestions'?'All customers':'All categories',''),...filters.map(x=>new Option(x,x)));
-  $('search').placeholder=tab==='Activity'?'Search actions or dates':'Search cinemas, addresses, IDs or FFA numbers';
+  if(filters.includes(previousFilter))$('filter').value=previousFilter;
+  $('search').placeholder=tab==='Decisions'?'Search decisions, people, customers, cinemas or FFA numbers':tab==='Activity'?'Search actions or dates':'Search cinemas, addresses, IDs or FFA numbers';
   find();
 }
 function find(){
+  $('latest').hidden=true;
   const q=$('search').value.trim().toLowerCase(), f=$('filter').value;
   items=views[tab].filter(e=>e.search.includes(q)&&(!f||(tab==='Directory'?e.rows.some(r=>source(r)===f):e.state===f)));
   $('count').textContent=fmt(items.length)+' results';
@@ -163,6 +261,7 @@ function select(entry,button){
   const panel=$('detail');
   if(!entry){panel.textContent='No results in this view.';return}
   panel.innerHTML='<h2>'+escapeText(entry.title)+'</h2>';
+  if(tab==='Decisions'){panel.innerHTML+=decisionDetail(entry);return}
   if(tab==='Activity'){
     panel.innerHTML+='<p>'+escapeText(entry.subtitle)+'</p>';
     if(entry===views.Activity[0]&&['merge','split','unlink','establish'].includes(entry.title)){
@@ -244,6 +343,8 @@ $('filter').onchange=find;
 $('prev').onclick=()=>page(offset-size);
 $('next').onclick=()=>page(offset+size);
 $('refresh').onclick=()=>load();
+$('latest').onclick=()=>{ $('search').value='';$('filter').value='';find(); };
 load();
+poll();
 </script>
 </html>

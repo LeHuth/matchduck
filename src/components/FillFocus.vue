@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { suggestions } from "../team";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ArrowLeft, ArrowRight, Bot, Check, Copy, Info, Undo2, X } from "lucide-vue-next";
 import FillDetailsDialog from "./FillDetailsDialog.vue";
@@ -458,6 +459,9 @@ onBeforeUnmount(() => {
 
         <article v-else :key="row.theaterId" class="card theater">
           <section class="issue-banner">
+            <p v-for="hint in suggestions(state.fill.selected, row.theaterId)" :key="hint.event.id">
+              {{ hint.event.actor }} accepted FFA {{ hint.event.ffa }} for {{ hint.event.customer }}. Verify before using.
+            </p>
             <span class="issue-title">{{ issue?.title ?? "Needs a person" }}</span>
             <p>{{ issue?.hint ?? row.reason ?? "The run found no number it is sure of." }}</p>
           </section>
