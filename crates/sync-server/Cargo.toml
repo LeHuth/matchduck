@@ -1,0 +1,13 @@
+[package]
+name = "matchduck-sync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+matchduck-core.workspace = true
+address-match.workspace = true
+serde_json.workspace = true
+rusqlite = { version = "0.43", features = ["bundled"] }
+uuid = {version = "1", features = ["v4"]}
+tiny_http = "0.12.0"

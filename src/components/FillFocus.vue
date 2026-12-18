@@ -44,6 +44,11 @@ const decidedCount = computed(() => queue.filter((id) => {
   return queued && !awaitsPerson(queued);
 }).length);
 const progress = computed(() => (queue.length ? (100 * decidedCount.value) / queue.length : 100));
+const focusTitles = { skipped: "Review skipped", assistant: "Review the assistant's decisions" } as const;
+const focusTitle = computed(() => {
+  const only = state.fill.focus?.only;
+  return only ? focusTitles[only] : "Review, one theater at a time";
+});
 
 const busy = ref(false);
 const error = ref<string | null>(null);
@@ -409,7 +414,7 @@ onBeforeUnmount(() => {
   <div class="focus">
     <header class="bar">
       <span class="strong">{{ state.fill.selected }}</span>
-      <span class="muted">{{ state.fill.focus?.skippedOnly ? "Review skipped" : "Review, one theater at a time" }}</span>
+      <span class="muted">{{ focusTitle }}</span>
       <span class="spacer" />
       <span v-if="queue.length" class="muted">
         {{ Math.min(position + 1, queue.length).toLocaleString() }} of {{ queue.length.toLocaleString() }} ·
@@ -439,7 +444,7 @@ onBeforeUnmount(() => {
           </p>
           <div class="done-actions">
             <button class="pill" @click="back"><ArrowLeft :size="13" /> Back</button>
-            <button v-if="skippedReview.length" class="pill active" @click="openFillFocus(true)">
+            <button v-if="skippedReview.length" class="pill active" @click="openFillFocus('skipped')">
               Review skipped ({{ skippedReview.length.toLocaleString() }})
             </button>
             <button class="pill" @click="closeFillFocus">Exit</button>

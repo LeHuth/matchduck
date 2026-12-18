@@ -104,7 +104,8 @@ export const state = reactive({
     /** The theater whose details dialog is open, and what loading them gave. */
     details: null as { theaterId: string; data: FillDetails | null; error: string | null } | null,
     /** The review is shown one theater at a time in the whole window, without the rest of the app. */
-    focus: null as { ids: string[]; skippedOnly: boolean; pass: number } | null,
+    /** only: the theaters the screen was opened for, when not the whole open review. */
+    focus: null as { ids: string[]; only: FocusOnly | null; pass: number } | null,
   },
   /** The team file waiting in its dialog; nothing changes until it is confirmed. */
   teamFile: null as TeamFile | null,
@@ -671,12 +672,18 @@ export function skipTheater(id: string) {
 
 export const openReview = computed(() => (state.fill.rows.review ?? []).filter(awaitsPerson));
 export const skippedReview = computed(() => openReview.value.filter(row => skipped.value.has(row.theaterId)));
+/** The review theaters the assistant decided or suggested a number for, and no person confirmed yet. */
+export const assistantReview = computed(() => openReview.value.filter(row => row.decision?.by === "assistant"));
 
-export function openFillFocus(skippedOnly = false) {
-  const ids = (skippedOnly ? skippedReview : openReview).value.map(row => row.theaterId);
+/** Which part of the open review Focus mode steps through, when not all of it. */
+export type FocusOnly = "skipped" | "assistant";
+
+export function openFillFocus(only: FocusOnly | null = null) {
+  const queue = only === "skipped" ? skippedReview : only === "assistant" ? assistantReview : openReview;
+  const ids = queue.value.map(row => row.theaterId);
   if (!ids.length) return;
   state.fill.details = null;
-  state.fill.focus = { ids, skippedOnly, pass: (state.fill.focus?.pass ?? 0) + 1 };
+  state.fill.focus = { ids, only, pass: (state.fill.focus?.pass ?? 0) + 1 };
 }
 
 export function closeFillFocus() {

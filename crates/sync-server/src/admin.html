@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Matchduck · Cinema administration</title>
+<style>
+[hidden]{display:none!important}*{box-sizing:border-box}
+body{margin:0;background:#f5f6f6;color:#16181e;font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:white;border-bottom:1px solid #e6e7e9}
+main,header>div{max-width:1450px;margin:auto;padding:16px 3vw}
+.flex,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.push{margin-left:auto}
+h1,h2,p{margin:0}
+h1{font-size:26px;letter-spacing:-.7px;margin:12px 0 20px}
+h2{font-size:18px;letter-spacing:-.3px}
+small,.muted,label{font-size:13px;color:#62666f}
+button,select,input{font:inherit;color:inherit;padding:8px 12px;border:1px solid #d3d4d8;background:white;border-radius:7px;max-width:100%}
+button,select{cursor:pointer}
+button:hover:enabled{background:#f4f4fd;border-color:#5e6ad2}
+button:disabled{opacity:.54;cursor:default}
+.primary,.primary:hover:enabled{background:#515ec8;color:white;border-color:#515ec8}
+:focus-visible{outline:3px solid #949eed}
+nav button{flex:1;min-width:120px;padding:13px 18px;text-align:left;color:#585d66;border-color:#dedfe2}
+nav b{display:block;color:#16181e;font-size:23px}
+nav [aria-pressed=true]{border-color:#5e6ad2;background:#f1f2ff;color:#4550b8;box-shadow:0 0 0 1px #5e6ad2}
+nav [aria-pressed=true] b{color:inherit}
+#tools{margin:22px 0 14px}
+#search{flex:1;min-width:min(100%,250px)}
+#grid{display:grid;grid-template-columns: minmax(290px,32%) 1fr;gap:16px;align-items:start}
+section{background:white;border:1px solid #dedfe2;border-radius:10px;overflow:hidden;min-width:0}
+#list{max-height:62vh;overflow:auto}
+#list button{width:100%;border:0;border-bottom:1px solid #e6e7e9;border-radius:0;text-align:left;padding:13px 16px;display:grid;gap:3px;overflow-wrap:anywhere}
+#list button:focus-visible{outline-offset:-3px}
+#list [aria-current=true]{background:#f1f2ff;box-shadow:inset 4px 0 #5e6ad2}
+#list b{font-weight:600}
+#page{border-top:1px solid #dedfe2;justify-content:center;padding:8px}
+#detail{padding:20px;overflow-wrap:anywhere}
+#detail p,#detail h2{margin-bottom:8px}
+.scroll{overflow:auto;margin:16px 0}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}
+td,th{padding:10px;border-bottom:1px solid #e6e7e9;vertical-align:top;min-width:85px}
+td:first-child,th:first-child{min-width:auto}
+th{font-weight:500;background:#f6f7f7;color:#565c67}
+td small{display:block}
+input[type=checkbox]{accent-color:#5e6ad2;width:16px;height:16px}
+.tag{color:#4550b8;background:#edf0ff;padding:3px 8px;border-radius:5px;font-size:12px;font-weight:600}
+.warn{color:#885900;background:#fdf4e3}
+#notice:not(:empty){padding:12px 16px;background:#edf0ff;margin-top:12px;border-radius:7px}
+#notice.error{background:#fbeceb;color:#a42e2e}
+hr{border:0;border-top:1px solid #e6e7e9;margin:20px 0}
+@media(max-width:850px){#grid{grid-template-columns:1fr}#list{max-height:26vh}nav button{flex-basis:40%}#detail{padding:12px}}
+</style>
+<header><div class="flex">
+<svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#5e6ad2"/><path d="M5 15Q9 18 14 15A6 6 0 1 1 25 12L29 14L24 16Q24 26 14 26Q5 26 5 15" fill="white"/><circle cx="21" cy="11" r="1.5" fill="#515ec8"/></svg>
+<strong>Matchduck</strong> <span class="muted">Local administration</span>
+<small class="push" id="revision"></small><button id="refresh">Refresh</button>
+</div></header>
+<main>
+<div role="status" id="notice">Loading directory…</div>
+<h1>Cinema identities</h1>
+<nav id="tabs" aria-label="Directory views"></nav>
+<div class="flex" id="tools" hidden>
+<input id="search" type="search" placeholder="Search cinemas, addresses, IDs or FFA numbers" aria-label="Search">
+<select id="filter" aria-label="Filter results"></select>
+<span id="count" class="muted"></span>
+</div>
+<div id="grid" hidden>
+<section><div id="list"></div><div class="flex" id="page">
+<button id="prev" aria-label="Previous page">←</button><small id="range"></small><button id="next" aria-label="Next page">→</button>
+</div></section>
+<section id="detail"></section>
+</div>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const escapeText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const unique=items=>[...new Set(items.filter(Boolean))];
+const fmt=n=>n.toLocaleString('en-US');
+const address=r=>[r.street,r.postal_code,r.city].filter(Boolean).join(' ');
+const source=r=>r.customer||r.source||'Reference';
+const size=40;
+let views={},tab='Directory',items=[],offset=0,revision,locked=false;
+function message(text,error=false){
+  $('notice').className=error?'error':'';
+  $('notice').textContent=text;
+}
+function prepare(data){
+  revision=data.revision;
+  $('revision').textContent='Revision '+revision;
+  const groups=new Map(), byId=new Map();
+  views={Directory:[],Review:[],Suggestions:[],Activity:[]};
+  for(const r of data.records){
+    const key=r.uuid||'group-'+r.group_id;
+    if(!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(r);
+  }
+  for(const rows of groups.values()){
+    const r=rows[0], title=rows.find(x=>x.name)?.name||'Unnamed cinema';
+    const id=r.display_id||'Group '+r.group_id;
+    const search=rows.map(x=>[x.name,address(x),x.customer,x.source,x.theater_id,x.ffa,x.uuid].join(' ')).join(' ');
+    const entry={id,title,rows,uuid:r.uuid,search:(id+' '+search).toLowerCase(),state:r.state,
+      subtitle:[id,r.city,r.uuid?rows.length+' records':r.state].filter(Boolean).join(' · ')};
+    if(r.uuid){views.Directory.push(entry);byId.set(id,entry)}
+    else views.Review.push(entry);
+  }
+  for(const s of data.suggestions){
+    const group=byId.get(s.display_id);
+    if(group) views.Suggestions.push({...group,state:s.customer,suggestion:s,
+      subtitle:s.customer+' · '+s.theater_id+' → FFA '+s.ffa});
+  }
+  views.Activity=data.audit.slice().sort((a,b)=>b.id-a.id).map(a=>({
+    title:a.action,subtitle:'#'+a.id+' · '+a.at,search:[a.id,a.at,a.action].join(' ').toLowerCase(),state:a.action
+  }));
+  views.Directory.sort((a,b)=>a.id.localeCompare(b.id));
+  views.Review.sort((a,b)=>Number(b.state==='conflicting numbers')-Number(a.state==='conflicting numbers'));
+  switchTab(tab);
+}
+function switchTab(name){
+  tab=name;
+  $('tabs').replaceChildren();
+  for(const [key,value] of Object.entries(views)){
+    const b=document.createElement('button');
+    b.innerHTML=key+'<b>'+fmt(value.length)+'</b>';
+    b.setAttribute('aria-pressed',key===tab);
+    b.onclick=()=>{ $('search').value='';switchTab(key) };
+    $('tabs').append(b);
+  }
+  const filters=unique(views[tab].flatMap(e=>tab==='Directory'?e.rows.map(source):[e.state])).sort();
+  $('filter').replaceChildren(new Option(tab==='Directory'?'All sources':tab==='Suggestions'?'All customers':'All categories',''),...filters.map(x=>new Option(x,x)));
+  $('search').placeholder=tab==='Activity'?'Search actions or dates':'Search cinemas, addresses, IDs or FFA numbers';
+  find();
+}
+function find(){
+  const q=$('search').value.trim().toLowerCase(), f=$('filter').value;
+  items=views[tab].filter(e=>e.search.includes(q)&&(!f||(tab==='Directory'?e.rows.some(r=>source(r)===f):e.state===f)));
+  $('count').textContent=fmt(items.length)+' results';
+  page(0);
+}
+function page(start){
+  offset=start;
+  $('list').replaceChildren();
+  for(const entry of items.slice(start,start+size)){
+    const b=document.createElement('button');
+    b.innerHTML='<b>'+escapeText(entry.title)+'</b><small>'+escapeText(entry.subtitle)+'</small>';
+    b.onclick=()=>select(entry,b);
+    $('list').append(b);
+  }
+  $('list').scrollTop=0;
+  $('range').textContent=items.length?(start+1)+'–'+Math.min(start+size,items.length)+' of '+fmt(items.length):'No matches';
+  $('prev').disabled=start===0;
+  $('next').disabled=start+size>=items.length;
+  select(items[start],$('list').firstChild);
+}
+function evidence(rows,editable){
+  return '<div class="scroll"><table><thead><tr>'+(editable?'<th></th>':'')+'<th>Source</th><th>Cinema</th><th>FFA</th><th>Status</th></tr></thead><tbody>'+rows.map(r=>
+    '<tr>'+(editable?'<td><input type="checkbox" value="'+Number(r.rowid)+'" aria-label="Select '+escapeText(source(r)+' '+(r.theater_id||r.name))+'"></td>':'')+
+    '<td>'+escapeText(source(r))+'<small>'+escapeText(r.theater_id)+'</small></td><td><b>'+escapeText(r.name||'—')+'</b><small>'+escapeText(address(r))+'</small></td><td>'+escapeText(r.ffa??'—')+'<small>'+escapeText(r.origin)+'</small></td><td>'+escapeText(r.status)+'</td></tr>').join('')+'</tbody></table></div>';
+}
+function select(entry,button){
+  $("detail").onchange=null;
+  for(const b of $('list').children)b.setAttribute('aria-current',b===button);
+  const panel=$('detail');
+  if(!entry){panel.textContent='No results in this view.';return}
+  panel.innerHTML='<h2>'+escapeText(entry.title)+'</h2>';
+  if(tab==='Activity'){
+    panel.innerHTML+='<p>'+escapeText(entry.subtitle)+'</p>';
+    if(entry===views.Activity[0]&&['merge','split','unlink','establish'].includes(entry.title)){
+      panel.innerHTML+='<button id="undo">Undo last change</button>';
+      $('undo').onclick=()=>submit({action:'undo'},'Undo '+entry.title+' '+entry.subtitle+'?');
+    }
+    return;
+  }
+  const editable=tab==='Directory'||tab==='Review';
+  panel.innerHTML+='<p class="muted">'+escapeText(entry.id)+' · '+escapeText(entry.uuid||'No assigned identity')+'</p>';
+  if(tab==='Review')panel.innerHTML+='<p><span class="tag warn">'+escapeText(entry.state)+'</span></p><p>Select records that represent one cinema. Check the names, addresses and FFA numbers before creating an identity.</p>';
+  if(entry.suggestion){
+    const s=entry.suggestion;
+    panel.innerHTML+='<p class="tag">Proposed FFA '+escapeText(s.ffa)+' for '+escapeText(s.customer)+' · '+escapeText(s.theater_id)+'</p><p>Verify this suggestion in the customer’s Fill view before accepting it.</p>';
+  }
+  panel.innerHTML+=evidence(entry.rows,editable);
+  if(!editable)return;
+  const checked=()=>Array.from(panel.querySelectorAll('input:checked'),b=>Number(b.value));
+  if(tab==='Review'){
+    panel.innerHTML+='<button class="primary" disabled id="establish">Create identity</button>';
+    panel.onchange=()=>$('establish').disabled=!checked().length;
+    $('establish').onclick=()=>submit({action:'establish',rows:checked()},'Create a new cinema identity for '+checked().length+' selected records in '+entry.id+'?');
+    return;
+  }
+  panel.innerHTML+='<div class="flex"><button disabled id="split">Split into new identity</button><button disabled id="unlink">Unlink</button><small id="selection">Select records above</small></div><hr><h2>Compare identities</h2><p class="muted">Choose another identity to compare its evidence and keep its ID after merging.</p><input type="search" aria-label="Find merge destination" id="lookup" placeholder="Name, city or ID"><div id="options"></div><div id="comparison"></div>';
+  panel.onchange=()=>{
+    const n=checked().length;
+    $('selection').textContent=n+' selected';
+    $('split').disabled=!n||n===entry.rows.length;
+    $('unlink').disabled=!n||n===entry.rows.length||entry.rows.some(r=>!r.customer&&checked().includes(r.rowid));
+  };
+  for(const action of ['split','unlink'])$(action).onclick=()=>{
+    const rows=checked();
+    submit({action,source:entry.uuid,rows},(action==='split'?'Move to a new identity':'Unlink from this identity')+'?\n'+entry.id+' · '+rows.length+' records');
+  };
+  $('lookup').oninput=()=>{
+    const q=$('lookup').value.trim().toLowerCase();
+    $('comparison').replaceChildren();
+    $('options').replaceChildren();
+    if(!q)return;
+    const choices=views.Directory.filter(x=>x!==entry&&x.search.includes(q)).slice(0,6);
+    if(!choices.length)$('options').textContent='No other identities found.';
+    for(const other of choices){
+      const b=document.createElement('button');
+      b.textContent=other.id+' · '+other.title;
+      b.onclick=()=>{
+        $('comparison').innerHTML='<hr><h2>Keep '+escapeText(other.id)+' · '+escapeText(other.title)+'</h2>'+evidence(other.rows,false)+'<button class="primary" id="merge">Merge into '+escapeText(other.id)+'</button>';
+        $('merge').onclick=()=>submit({action:'merge',source:entry.uuid,target:other.uuid},'Merge '+entry.id+' into '+other.id+'?\nKeep '+other.id+' and retire '+entry.id+'.');
+      };
+      $('options').append(b);
+    }
+  };
+}
+async function load(action){
+  if(locked)return;
+  locked=true;
+  $('grid').inert=$('tabs').inert=$('tools').inert=$('refresh').disabled=true;
+  let saved=false;
+  try{
+    if(action){
+      const result=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Matchduck':'1'},body:JSON.stringify({...action,revision})});
+      if(!result.ok)throw Error((await result.json()).error||'Change refused');
+      saved=true;
+      $('search').value='';
+    }
+    const result=await fetch('/api/state',{cache:'no-store'});
+    if(!result.ok)throw Error('Could not read the directory');
+    prepare(await result.json());
+    message(saved?'Change saved. See Activity for the latest entry.':'');
+    $('grid').hidden=$('tools').hidden=false;
+    $('grid').inert=$('tabs').inert=$('tools').inert=false;
+  }catch(error){
+    message((saved?'Change saved. ':'')+error.message+'. Refresh before continuing.',true);
+  }finally{locked=false;$('refresh').disabled=false}
+}
+function submit(action,question){if(confirm(question))load(action)}
+$('search').oninput=find;
+$('filter').onchange=find;
+$('prev').onclick=()=>page(offset-size);
+$('next').onclick=()=>page(offset+size);
+$('refresh').onclick=()=>load();
+load();
+</script>
+</html>

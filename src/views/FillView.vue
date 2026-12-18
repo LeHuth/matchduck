@@ -32,6 +32,7 @@ import { pickDirectory } from "../pickFiles";
 import {
   openReview,
   skippedReview,
+  assistantReview,
   confirmFill,
   createPackage,
   decideFill,
@@ -109,7 +110,7 @@ const tabs: { status: FillStatus; label: string; count: keyof FillCounts; note: 
 ];
 
 /** Which rows of the review or the differences to show. */
-type Scope = "all" | "open" | "assistant";
+type Scope = "all" | "open" | "decided" | "assistant";
 
 /** null: closed; "new": adding; otherwise the customer whose tables are edited. */
 const editing = ref<FillCustomer | "new" | null>(null);
@@ -139,17 +140,39 @@ function matches(row: FillRow, needle: string): boolean {
   );
 }
 
-const scopes = computed<{ value: Scope; label: string }[]>(() => {
-  if (fill.tab === "review") return [{ value: "all", label: "All" }, { value: "open", label: "Open" }, { value: "assistant", label: "By the assistant" }];
+/**
+ * Where a row of the review or the differences stands: nobody decided it, a person decided it (or confirmed the
+ * assistant's decision), or only the assistant decided or suggested it.
+ */
+function standing(row: FillRow): Exclude<Scope, "all"> {
+  const decided = fill.tab === "differs" ? row.assessment : row.decision;
+  if (!decided) return "open";
+  return decided.by === "assistant" && !decided.confirmed ? "assistant" : "decided";
+}
+
+/** How many rows of the tab each scope holds, regardless of the text filter. */
+const scopeCounts = computed(() => {
+  const counts = { open: 0, decided: 0, assistant: 0 };
+  if (fill.tab === "review" || fill.tab === "differs") for (const row of rows.value ?? []) counts[standing(row)]++;
+  return counts;
+});
+
+const scopes = computed<{ value: Scope; label: string; count?: number }[]>(() => {
+  const { open, decided, assistant } = scopeCounts.value;
+  if (fill.tab === "review")
+    return [
+      { value: "all", label: "All" },
+      { value: "open", label: "Open", count: open },
+      { value: "decided", label: "Decided", count: decided },
+      { value: "assistant", label: "By the assistant", count: assistant },
+    ];
   if (fill.tab === "differs") return [{ value: "all", label: "All" }, { value: "open", label: "Not assessed" }, { value: "assistant", label: "By the assistant" }];
   return [];
 });
 
 function inScope(row: FillRow): boolean {
   if (scope.value === "all" || !scopes.value.length) return true;
-  const decided = fill.tab === "differs" ? row.assessment : row.decision;
-  if (scope.value === "open") return !decided;
-  return decided?.by === "assistant" && !decided.confirmed;
+  return standing(row) === scope.value;
 }
 
 const shown = computed(() => {
@@ -511,13 +534,23 @@ onBeforeUnmount(() => {
             v-if="fill.tab === 'review' && skippedReview.length"
             class="pill"
             :disabled="fill.running"
-            @click="openFillFocus(true)"
+            @click="openFillFocus('skipped')"
           >
             Review skipped ({{ skippedReview.length.toLocaleString() }})
+          </button>
+          <button
+            v-if="fill.tab === 'review' && assistantReview.length"
+            class="pill"
+            title="Go through the assistant's decisions and suggestions that no person confirmed yet, one at a time"
+            :disabled="fill.running"
+            @click="openFillFocus('assistant')"
+          >
+            Review the assistant's ({{ assistantReview.length.toLocaleString() }})
           </button>
           <div v-if="scopes.length" class="segmented">
             <button v-for="option in scopes" :key="option.value" :class="{ active: scope === option.value }" @click="scope = option.value">
               {{ option.label }}
+              <span v-if="option.count !== undefined" class="tab-count">{{ option.count.toLocaleString() }}</span>
             </button>
           </div>
           <input v-model="filter" class="filter" placeholder="Filter by name, town, or number" spellcheck="false" />

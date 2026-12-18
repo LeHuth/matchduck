@@ -1,0 +1,1492 @@
+﻿-- matchduck: undoes 24BILDER_ffa_fill_2026-12-18.sql for 24BILDER, written 2026-12-18 11:04 UTC
+-- Theater table of the dump: vs24bilder_dbo_Theater_2026_12_11_122437_24bilder (4,166 theaters), fill run of 2026-12-18 11:03 UTC
+-- Sets FFANr back to 0 on the 370 theaters that script fills, on each only while it still holds the number the script wrote.
+SET XACT_ABORT ON;
+SET NOCOUNT ON;
+BEGIN TRANSACTION;
+DECLARE @reset int, @skipped int;
+SET @reset = 0;
+SET @skipped = 0;
+
+-- 32 Universum, Grosse Str. 38, 49565 Bramsche  <-  SHARC 440: Universum Filmtheater Kino Umbau, Georgstr.2 (Eingang Heinrichstr.), Bramsche (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 32 AND [FFANr] = 1148;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 38 Loe Studio, Hülsstr. 23, 45772 Marl-Hüls  <-  TOBIS 4083: Loe Studios, Hülsstraße 23, 45772 Marl (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 38 AND [FFANr] = 1624;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 77 Emscenter, Hauptkanal rechts 27, 26871 Papenburg  <-  SHARC 60: Kino Papenburg, Hauptkanal rechts 27, Papenburg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 77 AND [FFANr] = 4144;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 83 Binchen - Kommunales Kino Eutin, Albert-Mahlstedt-Str. 2, 23701 Eutin  <-  FILMAGENTIN 1511: Binchen - Kommunales Kino Eutin, Albert -Mahlstedt-Str. 2, 23701 Eutin (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 83 AND [FFANr] = 1019;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 103 Phönix Kurlichtspiele, Hauptstr. 4, 31542 Bad Nenndorf  <-  SHARC 3051: PHÖNIX Kurlichtspiele, Hauptstraße 4 - 0177-8025993, Bad Nenndorf (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 103 AND [FFANr] = 1141;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 122 Kino Lumiere, Geismar Landstr. 19, 37083 Göttingen  <-  SHARC 1716: Kino Lumiere, Geismar Landstraße 19, Göttingen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 122 AND [FFANr] = 1196;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 148 Schiller-Lichtspiele, Lange Str. 20, 34346 Hann.-Münden  <-  FILMAGENTIN 6516: Schiller-Lichtspiele 2, Lange Str. 47, 34346 Hann.Münden (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 148 AND [FFANr] = 1209;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 189 Filmtheater, Adolfstr. 120, 65307 Bad Schwalbach  <-  TOBIS 189: Bambi und Camera, Adolfstr. 120, 65307 Bad Schwalbach (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 189 AND [FFANr] = 1773;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 203 Kur Lichtspiele, Kirchstr.5, 49214 Bad Rothenfelde  <-  SHARC 2514: Kur-Lichtspiele Bad Rothenfelde, Kirchstraße 5, Bad Rothenfelde (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 203 AND [FFANr] = 1143;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 206 Kur, Königsseerstr. 1, 83471 Berchtesgaden  <-  SHARC 2003: Kino im Kongresshaus ( Kurkino), An der Achen 3, Berchtesgaden - Schönau/Königssee (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 206 AND [FFANr] = 2378;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 219 Kino-Center, Jahnstr. 60, 95100 Selb  <-  TOBIS 219: Spectrum, Jahnstr. 60, 95100 Selb (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 219 AND [FFANr] = 2657;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 284 Traumpalast, Waldseer Str. 3, 88400 Biberach  <-  TOBIS 284: Cineplex Biberach, Waldseer Str. 3, 88400 Biberach (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 284 AND [FFANr] = 2045;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 301 Paradies Lichtspiele, Bahnhofstr. 76, 74321 Bietigheim  <-  FILMAGENTIN 6421: Olympia- und Paradies-Lichtspiele, Steigstr. 1, 74321 Bietigheim-Bissingen (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 301 AND [FFANr] = 2049;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 328 Filmtheater, Härterichstr. 2, 97980 Bad Mergentheim  <-  FILMAGENTIN 974: Casablanca/Cinestar (GESCHLOSSEN), Härterichstr. 2, 97980 Bad Mergentheim (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 328 AND [FFANr] = 2036;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 353 Wohnstift Augustinum, Am Augustinerberg 1, 86911 Diessen  <-  FILMAGENTIN 3158: Augustinum - Kino im Stiftstheater, Am Augustinerberg 1, 86911 Diessen/Ammersee (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 353 AND [FFANr] = 3569;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 382 Lichtblick, Süderstr. 22-24, 25746 Heide/Holstein  <-  SHARC 539: Lichtblick, Süderstraße 22-24, Heide / Holstein (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 382 AND [FFANr] = 1030;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 386 Lichtblick, Triihuk 19, 25946 Norddorf/Amrum  <-  FILMAGENTIN 2427: Kino-LichtBlick, Triihuk 1, 25946 Norddorf/Amrum (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 386 AND [FFANr] = 1069;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 393 Filmtheater am Sandwall, Am Sandwall 40, 25938 Wyk auf Föhr  <-  SHARC 205: Filmtheater am Sandwall (Kurhaus), Sandwall 40, Wyk/Föhr (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 393 AND [FFANr] = 1096;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 400 Cinema - Die Linse e.V., Warendorfer Str. 45-47, 48145 Münster  <-  SHARC 1241: Cinema Filmtheater / Kurbelkiste /Linse/Open Air, Warendorfer Straße 45- 47, Münster (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 400 AND [FFANr] = 1658;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 454 Kinocenter, Bahnhofstr. 32, 31655 Stadthagen  <-  FILMAGENTIN 2837: Kinocenter Stadthagen, Bahnhofstr. 32, 31655 Stadthagen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 454 AND [FFANr] = 1309;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 456 Der Tu-Film, Arcisstr. 21, 80333 München  <-  SHARC 1372: der tu film - Filmclub an der Technischen Universität München e.V., Arcisstraße 21, München (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 456 AND [FFANr] = 2516;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 460 Kurbel, Obere Münsterstr. 4, 44575 Castrop-Rauxel  <-  FILMAGENTIN 1284: Die Kurbel, Obere Münsterstr. 4, 44575 Castrop-Rauxel (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 460 AND [FFANr] = 1432;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 607 Open-Air Mond + Sterne, Westendstr. 300, 81377 München  <-  openair 1003228: Kino, Mond & Sterne, Seebühne im Westpark, 81377 München (accepted by the assistant: Open-air theater 'Open-Air Mond + Sterne' at Westendstr. 300 (Westpark, 81377) is the openair list's 'Kino, Mond & Sterne' at the Seebühne im Westpark, 81377 München; same event and park, 7-digit open-air number fits.)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 607 AND [FFANr] = 1003228;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 612 Kino in der Alten Brauerei, Landsberger Str: 57, 82266 Inning  <-  TOBIS 612: Kino in der Alten Brauerei, Landsberger Str: 57, 82266 Inning (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 612 AND [FFANr] = 2249;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 629 Kino im Kurhaus, Fischbacherstr. 7, 79859 Schluchsee  <-  TOBIS 629: Kino im Kurhaus, Fischbacherstr. 7, 79859 Schluchsee (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 629 AND [FFANr] = 2221;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 753 Rio, Fürther Str. 61, 90429 Nürnberg  <-  SHARC 2383: Rio Palast, Fürther Straße 61, Nürnberg (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 753 AND [FFANr] = 2578;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 836 Orfeo, Butterstr. 1, 70736 Fellbach  <-  TOBIS 836: Orfeo, Butterstr. 1, 70736 Fellbach (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 836 AND [FFANr] = 2078;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 933 C`est la vie, Am Freiheitsplatz 12, 63450 Hanau  <-  FILMAGENTIN 1790: Central Kino Center (GESCHLOSSEN), Am Freiheitsplatz 12a, 63450 Hanau (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 933 AND [FFANr] = 1840;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1024 Fth.Corso St.Vith, Bahnhofstr. 14, B4780 St.Vith (Belgien)  <-  SHARC 997: Kino Corso St. Vith, Bahnhofstraße 14, St. Vith (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1024 AND [FFANr] = 9331;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1044 Kur, Zillenbachstr.22, 87541 Hindelang  <-  FILMAGENTIN 1885: Kur-Filmtheater (GESCHLOSSEN), Zillenbachstr. 22, 87541 Bad Hindelang (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1044 AND [FFANr] = 2457;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1224 VHS Cuxhaven, Abendrothstr. 16, 27474 Cuxhaven  <-  SHARC 444: Bali-Kino-Center ( inkl. VHS - Cuxhaven), Holstenstraße 5, Cuxhaven (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1224 AND [FFANr] = 1174;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1239 Filmmuseum, St.-Jakobs-Platz 1, 80331 München  <-  SHARC 143: Filmmuseum München, St.-Jakobs-Platz 1, München (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1239 AND [FFANr] = 2560;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1242 Griesbräu-Kino, Obstmarkt 37, 82418 Murnau  <-  TOBIS 1242: Kino im Griesbräu, Obstmarkt 37, 82418 Murnau (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1242 AND [FFANr] = 2566;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1418 Rex - Palast, Frankfurter Str. 52, 63303 Dreieich  <-  FILMAGENTIN 1385: Rex-Palast, Frankfurter Str. 52, 63303 Dreieich (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1418 AND [FFANr] = 1793;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1440 Herzog-Filmtheater, Herzog-Anger 4, 86529 Schrobenhausen  <-  TOBIS 1440: Herzog-Filmtheater, Herzog-Anger 4, 86529 Schrobenhausen (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1440 AND [FFANr] = 2646;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1458 Filmtheater, Bauerngasse 10, 97421 Schweinfurt  <-  TOBIS 1458: Filmtheater, Bauerngasse 10, 97421 Schweinfurt (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1458 AND [FFANr] = 2652;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1545 D´linse, Liebfrauenstr. 58, 88250 Weingarten  <-  SHARC 2142: Kulturzentrum Linse e.V. inkl Autokino, Liebfrauenstraße 58, Weingarten (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1545 AND [FFANr] = 2311;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1563 FT Hollywood/Thalia, Kirchgasse 72, 65183 Wiesbaden  <-  FILMAGENTIN 3057: Hollywood / Thalia, Kirchgasse 72, 65183 Wiesbaden (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1563 AND [FFANr] = 1908;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1574 Kinocenter, Am Starzenbach 12, 85283 Wolnzach  <-  FILMAGENTIN 3100: Kino Center Wolnzach (GESCHLOSSEN), Am Starzenbach 12, 85283 Wolnzach (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1574 AND [FFANr] = 2701;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1579 Donau, Donaustr. 7, 93086 Wörth/Donau  <-  SHARC 663: Donau-Lichtspiele, Donaustrasse 7, Wörth an der Donau (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1579 AND [FFANr] = 2703;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1672 Kapellenplatz Lichtspiele, Kapellenplatz 14-15, 91541 Rothenburg/ Tauber  <-  SHARC 204: Forum Rothenburg  ehem. Kapellenplatz Lichtspiele / Open Air, Nördlinger Straße 1, Rothenburg ob der Tauber (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1672 AND [FFANr] = 4145;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1721 Universum, Neue Str. 8, 38100 Braunschweig  <-  SHARC 1884: Universum  Filmtheater Braunschweig, Neue Straße 8, Braunschweig (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1721 AND [FFANr] = 1156;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1747 Scala Filmtheater Herr R. Stoffels, Fliederweg 2, B4760 Büllingen (Belgien)  <-  SHARC 848: Kino Scala, Fliederweg 2, Büllingen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1747 AND [FFANr] = 9020;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1846 stop - Zoom Brühler Kino - doppel angelegt, Uhlstr. 3 im Rathaus / Poststelle, 50321 Brühl/RHLD.  <-  SHARC 1776: Zoom, Uhlstraße 3, Brühl (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1846 AND [FFANr] = 1430;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1850 Ferienkino Schloss Dankern, Feriencentrum, 49733 Haren/Ems  <-  FILMAGENTIN 1813: Dankern-Kino, Schloß Dankern, 49733 Haren/Ems (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1850 AND [FFANr] = 1223;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1892 Kinocenter, Am Alten Stadtgraben 4, 73441 Bopfingen  <-  openair 1000227: Open Air Kino Bopfingen, Im Stadtgarten, 73441 Bopfingen (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1892 AND [FFANr] = 1000227;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1893 Internationales Filmfest Braunschweig e.V., Neue Straße 8, 38100 Braunschweig  <-  SHARC 1884: Universum  Filmtheater Braunschweig, Neue Straße 8, Braunschweig (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1893 AND [FFANr] = 1156;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1894 Mobiles Kino, Bottwartstr. 10, 71679 Asperg  <-  FILMAGENTIN 5916: MoKi, Bottwarstr. 10, 71679 Ludwigsburg/Asperg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1894 AND [FFANr] = 3363;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1962 Kino Center Leer, Mühlenstr. 88, 26765 Leer  <-  SHARC 57: Kinocenter Leer, Mühlenstraße 88, Leer (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1962 AND [FFANr] = 1244;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 1981 Kino Im Komm, Königstr. 93, 90402 Nürnberg  <-  TOBIS 3189: Filmhaus, Königstr. 93, 90402 Nürnberg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 1981 AND [FFANr] = 2584;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2070 alltours Kino - Filmnächte unter Sternen, Robert Lehr Ufer 8, 40474 Düsseldorf  <-  TOBIS 4252: alltours Kino - Filmnächte unter Sternen(2), Robert Lehr Ufer 8, 40747 Düsseldorf (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2070 AND [FFANr] = 1470;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2078 Lichtspiele Dt.Haus, Süderstr. 14, 25704 Meldorf  <-  SHARC 1196: Kino Deutsches Haus Meldorf (schliesst Ende November 2026), Süderstraße 14, Meldorf (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2078 AND [FFANr] = 1061;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2178 Steinhaus e.V., Steinstraße 37, 02625 Bautzen  <-  SHARC 2098: SteinhausKino, Steinstraße 37, Bautzen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2178 AND [FFANr] = 4028;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2249 Movieland, Friedrichstr. 58, 15537 Erkner  <-  SHARC 988: Movieland, Friedrichstraße 58, Erkner (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2249 AND [FFANr] = 2908;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2410 Union Theater, Wollweberstr. 10, 19348 Perleberg  <-  SHARC 1326: Movie Star Kino Perleberg, Wollweberstraße 10, Perleberg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2410 AND [FFANr] = 2940;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2448 Altes Kino Lychen, Kirchstraße 3a, 17279 Lychen  <-  FILMAGENTIN 6778: Altes Kino Lychen, Kirchstr. 3, 17279 Lychen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2448 AND [FFANr] = 4081;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2452 Capitol, Dresdner Str. 161, 01705 Freital  <-  FILMAGENTIN 1580: Filmtheater Capitol (GESCHLOSSEN), Dresdner Str. 161, 01705 Freital (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2452 AND [FFANr] = 3109;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2463 Linden-Kino, Am Markt 17, 16868 Wusterhausen/Dosse  <-  SHARC 1035: Linden Kino, Am Markt 17, Wusterhausen-Dosse (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2463 AND [FFANr] = 2969;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2467 Volksbühne, An der Volksbühne 4, 17368 Ueckermünde  <-  SHARC 2509: Volksbühne Ueckermünde, Zarowmühle 3, Ueckermünde (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2467 AND [FFANr] = 3044;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2482 Event-Theater/Fontane Klub, Ritterstr. 69, 14770 Brandenburg  <-  FILMAGENTIN 5869: event-theater, Ritterstr. 69, 14770 Brandenburg (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2482 AND [FFANr] = 3360;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2495 Kino im Multikulturellen Centrum, Prenzlauer Allee 6, 17268 Templin  <-  SHARC 1173: Kino im Multikulturellen Centrum Templin // Mobiles Kino Uckermark, Prenzlauer Allee 6, Templin (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2495 AND [FFANr] = 2963;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2508 Kulturfabrik, Hainewalder Str. 33-35, 02763 Mittelherwigsdorf  <-  2808 (typed in during the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2508 AND [FFANr] = 2808;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2510 Moritzhof, Moritzplatz 1, 39124 Magdeburg  <-  SHARC 2415: ARTist! e.V. Kulturzentrum Moritzhof, Moritzplatz 1, Magdeburg (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2510 AND [FFANr] = 3512;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2513 Freiluftkino Friedrichshain, Volkspark Friedrichshain, 10247 Berlin  <-  openair 1003229: Freiluftkino Friedrichshain, Ernst-Zinna-Weg, 10249 Berlin (accepted by the assistant: Open-air theater in Volkspark Friedrichshain is the openair list's Freiluftkino Friedrichshain at Ernst-Zinna-Weg (inside the Volkspark), run by freiluftkino.berlin; the 4-digit candidates are SHARC's office-address record (2798, also held by Tutzing) and the regular FaF cinema.)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2513 AND [FFANr] = 1003229;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2566 Cinematheque Leipzig, Karl-Liebknecht-Str. 48, 04275 Leipzig  <-  FILMAGENTIN 4864: Cinémathèque, Karl-Liebknecht-Strasse 46, 04275 Leipzig (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2566 AND [FFANr] = 3137;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2573 Schukurama, Bahnhofstr. 14a, 15848 Beeskow  <-  SHARC 477: Schukurama, Bahnhofstr. 14a, Beeskow (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2573 AND [FFANr] = 2890;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2578 Kino im COMMA, Heinrichstr. 47, 07545 Gera  <-  TOBIS 2578: Kino im COMMA, Heinrichstr. 47, 07545 Gera (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2578 AND [FFANr] = 3276;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2603 Kiez e.V., Bertolt-Brecht-Str. 29a, 06844 Dessau  <-  TOBIS 2603: Kiez Kino, Bertolt-Brecht-Str. 29a, 06844 Dessau (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2603 AND [FFANr] = 4260;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2636 Freiluftkino Kreuzberg, Mariannenplatz 2, 10997 Berlin  <-  openair 1003230: Freiluftkino Kreuzberg, Mariannenplatz, 10997 Berlin (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2636 AND [FFANr] = 1003230;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2646 Filmtheater Movie Marienberg, Freiberger Str. 14, 09496 Marienberg  <-  SHARC 1218: Movie Kinocenter, Freiberger Straße 14, Marienberg (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2646 AND [FFANr] = 3146;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2653 Kino im Badehaus Masserberg, Kurhausstr. 8, 98666 Masserberg  <-  FILMAGENTIN 6602: Kino Masserberg, Kurhausstr. 8, 98666 Masserberg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2653 AND [FFANr] = 3193;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2676 Kulturhaus-Lichtspiele, Straße Der Jugend 10 b, 07356 Bad Lobenstein  <-  TOBIS 2676: Kino am Park, Straße Der Jugend 10 b, 07356 Bad Lobenstein (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2676 AND [FFANr] = 3288;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2787 Li-Lo Lichtspiele, Postr. 7, 49624 Löningen  <-  SHARC 579: Li-Lo Servicekino, Poststraße 7, Löningen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2787 AND [FFANr] = 1251;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2819 Passage-Kinocenter, Bürgermeister-Smidt-Str. 20, 27568 Bremerhaven  <-  SHARC 2896: Passage Kino Bremerhaven, Bürgermeister-Schmidt-Str. 20, Bremerhaven (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2819 AND [FFANr] = 1355;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2822 Filmclub, Melcherstr. 81, 48149 Münster  <-  TOBIS 1736: Schloß, Melcherstr. 81, 48149 Münster (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2822 AND [FFANr] = 1656;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2860 KinoNEA, Untere Waaggasse 1a, 91413 Neustadt/Aisch  <-  SHARC 1893: KinoNEA, Untere Waaggasse 1a, Neustadt an der Aisch (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2860 AND [FFANr] = 2571;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2891 mon ami, Goetheplatz 11, 99423 Weimar  <-  SHARC 2386: Kino mon ami Weimar, Goetheplatz 11, Weimar (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2891 AND [FFANr] = 3357;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2898 Grenzland Lichtspiele Neustadt, Markt 5, 01844 Neustadt/Sachsen  <-  SHARC 3605: Grenzland Lichtspiele Neustadt + Sommerkino 2025, Markt 5, Neustadt in Sachsen (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2898 AND [FFANr] = 3583;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2918 Apollo Programm-Kino, Bahnhofstr. 22, 26382 Wilhelmshaven  <-  SHARC 191: UCI Wilhelmshaven, Bahnhofstraße 22, Wilhelmshaven (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2918 AND [FFANr] = 3425;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2938 CCCL-Centre Culturel, Kurfürstendamm 211, 10719 Berlin  <-  SHARC 1499: Cinema Paris, Kurfürstendamm 211, Berlin-Charlottenburg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2938 AND [FFANr] = 2819;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2948 UT 99, Thomas Str. 6, 07962 Greiz  <-  SHARC 930: Kinocenter Greiz / UT 99, Thomasstraße 6, Greiz (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2948 AND [FFANr] = 3280;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2953 CT Lichtspiele, Karl-Große-Str. 2, 04425 Taucha  <-  SHARC 643: CT-Lichtspiele Taucha, Karl-Große-Str.2, Taucha (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2953 AND [FFANr] = 3173;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2991 Kinocenter, Kieler Str. 54, 24340 Eckernförde  <-  SHARC 508: Kino-Center Eckernförde / ABGERISSEN!!, Kieler Straße 54, Eckernförde (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2991 AND [FFANr] = 1016;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 2994 Kommunales Kino, Reeperbahn 28, 24340 Eckernförde  <-  SHARC 2543: Das Haus // Kommunales Kino im Haus, Grasholz 56, Eckernförde (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 2994 AND [FFANr] = 3516;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3020 Eisenstein, Reichenstr. 1, 06484 Quedlinburg  <-  SHARC 3210: Studiokino Eisenstein, Reichenstraße 1, Quedlinburg (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3020 AND [FFANr] = 3663;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3021 Filmtheater, Bahnhofstr. 14, 02730 Ebersbach/Sachsen  <-  TOBIS 3021: Filmtheater, Bahnhofstr. 14, 02730 Ebersbach-Neugersdorf (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3021 AND [FFANr] = 3099;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3054 Landesfilmdienst Sachsen, K.-Heine-Str. 83, 04229 Leipzig  <-  TOBIS 3063: Cineding2, Karl-Heine-Str. 83, 04229 Leipzig (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3054 AND [FFANr] = 3136;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3086 Casablanca, Amtshofstr. 2, 55606 Kirn/ Nahe  <-  TOBIS 3086: Casablanca, Amtshofstr. 2, 55606 Kirn/ Nahe (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3086 AND [FFANr] = 3374;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3119 Filmnächte am Elbufer, Königsufer Dresden, 01097 Dresden  <-  openair 1003232: Filmnächte am Elbufer, Königsufer, 01097 Dresden (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3119 AND [FFANr] = 1003232;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3125 Open-Air-Kino, Heegermühler Str. 25, 16225 Eberswalde  <-  TOBIS 2651: Movie Magic, Heegermühler Str. 25, 16225 Eberswalde (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3125 AND [FFANr] = 2906;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3140 Moviestar, Am Kühlhausberg 16, 17235 Neustrelitz  <-  SHARC 600: Movie Star Neustrelitz, Kühlhausberg 16, Neustrelitz (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3140 AND [FFANr] = 3687;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3143 Extra-Kinowelt im Freizeitpark Wandelhof, Ruhlander Str. 37-38, 01987 Schwarzheide  <-  SHARC 435: Kino im Hof Schwarzheide (ehem. Extra Kinowelt), Ruhlander Straße 37/38, Schwarzheide (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3143 AND [FFANr] = 3553;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3146 Kinemathek, Kaiserpassage 6, 76133 Karlsruhe  <-  FILMAGENTIN 6821: Die Kurbel, Kaiserpassage 6, 76133 Karlsruhe (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3146 AND [FFANr] = 2129;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3176 Filmeck Tivoli Demmin, August-Bebel-Str. 6, 17109 Demmin  <-  SHARC 2074: Filmeck Demmin \Tivoli\"", August-Bebel-Straße 6, Demmin (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3176 AND [FFANr] = 2980;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3190 Mobiles Kino, Bahnhofstr. 21, 26122 Oldenburg/O.  <-  SHARC 1478: Cine K in der Kulturetage / Mobiles Kino/ inkl Kultursommer Open Air 2024, Bahnhofstraße 11, Oldenburg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3190 AND [FFANr] = 3696;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3200 Hitch (neu), Oberstr. 95, 41460 Neuss  <-  SHARC 2314: Hitch, Oberstraße 95, Neuss (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3200 AND [FFANr] = 1664;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3230 Oscars Kinotechnik, Strombergstr. 17, 71636 Ludwigsburg  <-  SHARC 2339: 2Oscars Kinotechnik Grethen & Borkowski GbR Herrenberg/Mosbach Elspark/Altensteig/ Ludwigsburg Karlskaserne/Sindelfingen Badezentrum Gaildorf Schloss/Kirchheim u.Teck/ Esslingen Burg/ Wertheim Burg/Ludwigsbg.Sommernacht, Strombergstraße 17, Ludwigsburg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3230 AND [FFANr] = 4160;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3247 Filmtage, Hintere Grabenstr. 20, 72070 Tübingen  <-  SHARC 1480: Atelier, Hintere Grabenstr. 20, Tübingen (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3247 AND [FFANr] = 2283;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3291 Caligari für DFF, Friedrich Bergius Ring 56, 65203 Wiesbaden  <-  TOBIS 3291: Caligari für DFF, Friedrich-Bergius-Str. 5, 65203 Wiesbaden (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3291 AND [FFANr] = 1909;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3316 CineKursaal, 8, rue des Martyrs, L-3739 Rumelange (Lux) - falsch  <-  SHARC 1292: CineKursaal, 8 Rue des Matyrs, Rumelange (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3316 AND [FFANr] = 9343;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3336 Augustinum Stuttgart-Sillenbuch, Florentiner Str. 20, 70619 Stuttgart  <-  FILMAGENTIN 6687: Augustinum Stuttgart-Sillenbuch, Florentiner Str. 20, 70619 Stuttgart (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3336 AND [FFANr] = 4184;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3359 Filmforum im Kuk, Ignaz Schön Str. 32, 97421 Schweinfurt  <-  TOBIS 368: KuK, Ignaz Schön Str. 32, 97421 Schweinfurt (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3359 AND [FFANr] = 2653;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3382 Kasseler Open-Air, Untere Karlstr. 4, 34117 Kassel  <-  openair 1001667: Open-Air-Kino Kassel, Untere Karlsstraße 4, 34117 Kassel (accepted by the assistant: 'Kasseler Open-Air' at Untere Karlstr. 4, 34117 Kassel is the openair list's Open-Air-Kino Kassel at the same address; same open-air venue, 7-digit number fits.)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3382 AND [FFANr] = 1001667;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3384 Stormarnsaal des SWF Reinbek, Hamburger Str. 8, 21465 Reinbek  <-  SHARC 2795: Filmring on Tour Hoeck GbR, Hamburger Straße 8, Reinbek (accepted by the assistant, confirmed)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3384 AND [FFANr] = 3704;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3385 OPEN - AIR, Eberhardstr. 29, 42853 Remscheid  <-  openair 1000262: Open Air Kino am Hang, Eberhardstraße 29, 42853 Remscheid (accepted by the assistant, confirmed)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3385 AND [FFANr] = 1000262;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3397 Sommerfilmnächte des Kulturvereins, Pfaffenwiese 2, 98574 Schmalkalden  <-  openair 1000279: Sommerfilmnächte des Kulturvereines Villa K e.V., Pfaffenwiese 2, 98574 Schmalkalden (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3397 AND [FFANr] = 1000279;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3410 Filmclub Güstrow, Feldstr. 43, 18273 Güstrow  <-  FILMAGENTIN 4460: Filmclub, Feldstr. 43, 18273 Güstrow (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3410 AND [FFANr] = 2887;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3416 Musik- und Kulturförderverein Luckenwalde e.V., Markt 16, 14943 Luckenwalde  <-  TOBIS 2392: Alhambra, Markt 16, 14943 Luckenwalde (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3416 AND [FFANr] = 2932;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3443 Neues Kino im AWZ Schleiz, Löhmaer Weg 2, 07907 Schleiz  <-  SHARC 2281: Neues Kino im Hörsaal, Löhmaer Weg 2, Schleiz (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3443 AND [FFANr] = 3806;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3444 Open Air Kino, Herrenstraße 24, 76437 Rastatt  <-  FILMAGENTIN 7692: Open Air Rastatter Kinosommer, Herrenstr. 24 / Hof des Kulturforums, 76437 Rastatt (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3444 AND [FFANr] = 1000257;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3448 Europa Park - Magic Cinema, Europa-Park-Strasse 2, 77977 Rust  <-  SHARC 630: Magic Cinema Rust, Europa-Park-Strasse 2, Rust (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3448 AND [FFANr] = 3716;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3456 WiesenKinos Burg Dudeldorf, Kirchstrasse 21, 54647 Dudeldorf  <-  openair 1000067: Wiesenkino Burg Dudeldorf, Kirchstr. 21, 54647 Dudeldorf (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3456 AND [FFANr] = 1000067;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3463 VHS Wilhelmshaven, Virchowstr. 29, 26382 Wilhelmshaven  <-  TOBIS 3463: VHS Wilhelmshaven, Virchowstr. 29, 26382 Wilhelmshaven (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3463 AND [FFANr] = 2890;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3464 Fiege Kino Open-Air, Moritz-Fiege-Strasse 1, 44787 Bochum  <-  openair 1001428: Fiege Kino Open Air, Moritz-Fiege-Straße 1, 44787 Bochum (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3464 AND [FFANr] = 1001428;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3472 Filmrausch, Nobelstr. 10, 70569 Stuttgart  <-  SHARC 3234: Filmrausch - VS // Hochschule der Medien, Nobelstraße 10, Stuttgart (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3472 AND [FFANr] = 3908;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3487 Kino Traunreut, Traunring 4, 83301 Traunreut  <-  SHARC 139: Cine Chiemgau (Kino im Petra Park), Traunring 4, Traunreut (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3487 AND [FFANr] = 3844;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3496 Kino P., Fraunhoferstr. 8, 82377 Penzberg  <-  SHARC 2110: Kino P. inkl Open Air, Fraunhoferstraße 8, Penzberg (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3496 AND [FFANr] = 3857;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3500 Residenz für Alle-Welt-Kino, Schillerstr. 30-32, 55116 Mainz  <-  FILMAGENTIN 2209: Residenz & Prinzess, Schillerstr. 30-32, 55116 Mainz (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3500 AND [FFANr] = 1983;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3508 Open Air Schloss Charlottenburg, Spandauer Damm 10, 14059 Berlin  <-  FILMAGENTIN 7947: Sommerkino am Schloss Charlottenburg, Spandauer Damm 10-22, 14059 Berlin (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3508 AND [FFANr] = 3831;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3515 Lichtblick Filmtheater, Schuhstr. 97, 23758 Oldenburg/Holstein  <-  SHARC 445: Lichtblick Filmtheater, Schuhstraße 97, Oldenburg in Holstein (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3515 AND [FFANr] = 3870;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3518 Filmtheater Weltspiegel, Rudolf Breitscheidstr. 78, 03046 Cottbus  <-  3898 (typed in during the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3518 AND [FFANr] = 3898;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3519 Gandeon, Marienstr.7, 37581 Bad Gandersheim  <-  TOBIS 3431: Gandeon, Marienstr.7, 37581 Bad Gandersheim (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3519 AND [FFANr] = 1139;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3524 Filmclub Bozen, Dr. Joseph-Streiter-Gasse 8d, 39100 Bozen (IT)  <-  SHARC 881: Filmclub Bozen + Open Air, Via Dottor Streiter, 8  / Dr.-Streiter-Gasse 8/d, Bolzano  / Bozen (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3524 AND [FFANr] = 9220;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3526 Sommer-Nacht-Film-Festival Filmhaus, Königstr. 93, 90402 Nürnberg  <-  TOBIS 3189: Filmhaus, Königstr. 93, 90402 Nürnberg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3526 AND [FFANr] = 2584;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3528 Fürstenfelder Kinosommer, Fürstenfeld 12, Stadtsaalhof, 82256 Fürstenfeldbruck  <-  openair 1000102: Fürstenfelder Kinosommer, Fürstenfeld 12, 82256 Fürstenfeldbruck (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3528 AND [FFANr] = 1000102;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3533 Museum Ludwig, Bischofsgartenstr. 1, 50667 Köln  <-  SHARC 2852: Filmforum im Museum Ludwig, Bischofsgartenstr. 1, Köln (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3533 AND [FFANr] = 1575;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3538 Metro, Holtenauerstr. 162-170, 24105 Kiel  <-  SHARC 2150: metro-Kino im Schlosshof GmbH, Holtenauer Straße 162-170, Kiel (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3538 AND [FFANr] = 1049;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3566 CinemaxX für Filmwochenende Würzburg, Kaiserstr. 27, 97070 Würzburg  <-  SHARC 120: CinemaxX Würzburg, Veitshöchheimer Straße 5a, Würzburg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3566 AND [FFANr] = 3428;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3582 Kinopolis Freiberg für den Sächsischen Kinder- u., Chemnitzer-Str.133, 09599 Freiberg  <-  TOBIS 2503: Kinopolis, Chemnitzer-Str.133, 09599 Freiberg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3582 AND [FFANr] = 3108;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3583 Camera für femme totale, Mallinckrodtstr. 209, 44147 Dortmund  <-  SHARC 2576: Camera Lichtspiele, Mallinckrodtstraße 209, Dortmund (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3583 AND [FFANr] = 1450;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3585 Studio für Made in Italy, Bernstorffstr. 93, 22767 Hamburg  <-  FILMAGENTIN 6126: Studio-Kino, Bernstorffstr. 93-95, 22767 Hamburg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3585 AND [FFANr] = 1100;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3611 Open-Air am Rossmarkt, Rossmarkt 131, 86899 Landsberg  <-  TOBIS 1148: Olympia, Rossmarkt 131, 86899 Landsberg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3611 AND [FFANr] = 2485;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3613 Cinenova - OpenAir, Herbrandstr. 11, 50825 Köln  <-  SHARC 1421: Cinenova inkl Open Air, Herbrandstraße 11, Köln (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3613 AND [FFANr] = 1580;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3617 Kino im Hallenbad, Schachtweg 31, 38440 Wolfsburg  <-  FILMAGENTIN 6514: Kino im Hallenbad, Schachtweg 31, 38440 Wolfsburg (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3617 AND [FFANr] = 3934;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3621 Open Air Kino, Lange Str. 4-6, 88499 Riedlingen  <-  openair 1000769: Open Air Kino Riedlingen, Lange Straße 4-6, 88499 Riedlingen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3621 AND [FFANr] = 1000769;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3622 TALflimmern OpenAirKino Wuppertal, Gathe 6/ Alte Feuerwache, 42107 Wuppertal  <-  openair 1000337: Talflimmern, Gathe 6, 42107 Wuppertal (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3622 AND [FFANr] = 1000337;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3623 Open Air im Turm Baur, Am Brückenkopf 1, 85049 Ingolstadt  <-  TOBIS 3661: Open Air im Turm Baur, Am Brückenkopf, 85049 Ingolstadt (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3623 AND [FFANr] = 1000157;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3661 Spirituelles Kino (Abspielort Scala-Kino), Woerthstr. 4-6, 95028 Hof  <-  TOBIS 1018: Scala, Wörthstr. 4, 95028 Hof (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3661 AND [FFANr] = 2459;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3662 Haarer Kinos, Jagdfeldring 97, 85540 Haar  <-  TOBIS 3651: Haarer Kinos, Jagdfeldring 97, 85540 Haar (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3662 AND [FFANr] = 3923;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3668 Schauburg für Flux, Brückstr. 66, 44135 Dortmund  <-  FILMAGENTIN 1380: Schauburg, Brückstr. 66, 44135 Dortmund (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3668 AND [FFANr] = 1446;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3671 Filmkunstfest M-V (alt), Wismarsche Str. 126, 19053 Schwerin  <-  TOBIS 827: Capitol, Wismarsche Str. 126, 19053 Schwerin (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3671 AND [FFANr] = 3035;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3673 Sommerkino im Museum, Eisweiherweg 1, 91438 Bad Windsheim  <-  TOBIS 126: Sommerkino, Holzmarkt 12, 91438 Bad Windsheim (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3673 AND [FFANr] = 2365;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3685 Orfeos Mond & Sterne, Rödelheimer Parkweg/ Brentanobad, 60486 Frankfurt  <-  FILMAGENTIN 1557: Orfeo Kino, Hamburger Allee 45, 60486 Frankfurt/Main (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3685 AND [FFANr] = 1806;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3687 Sommerkino auf der Feinkost, Bernhard-Göring-Str. 152, 04277 Leipzig  <-  SHARC 2275: Sommerkino auf der Feinkost, Bernhard-Göring-Str.152, Leipzig (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3687 AND [FFANr] = 9054;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3694 Open-Air-Kino "Am Stoa", Kesselseestr, 83533 Edling  <-  openair 1000070: Freiluftkino Am Stoa & Kino in Fahrt, Kesselseestraße und andere Orte in Südostbayern, 83533 Edling (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3694 AND [FFANr] = 1000070;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3697 Freilichtbühne Fürth, Stadtpark Fürth, 90762 Fürth  <-  openair 1004433: Babylon Open Air Freilichtbühne Stadtpark Fürth, Engelhardtstr. 20, 90762 Fürth (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3697 AND [FFANr] = 1004433;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3715 Elsetaler Kinokarren, Am Winkelstück 113, 58239 Schwerte  <-  openair 1003240: Elsetaler Kinokarren, Am Winkelstück, 58239 Schwerte (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3715 AND [FFANr] = 1003240;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3716 Movie Star, Eutiner Ring 14, 23611 Bad Schwartau  <-  SHARC 426: Movie Star Bad Schwartau, Eutiner Ring 14, Bad Schwartau (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3716 AND [FFANr] = 4021;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3727 Kino Malchin, Wagentiner Str. 23, 17139 Malchin  <-  TOBIS 874: Filmbühne, Wargentiner Str. 23, 17139 Malchin (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3727 AND [FFANr] = 2998;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3747 Kommunales Kino, Schleifmühlenstr. 8, 24768 Rendsburg  <-  SHARC 488: Schauburg Filmtheater, Schleifmühlenstraße 8, Rendsburg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3747 AND [FFANr] = 1082;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3760 Kino Krokodil, Greifenhagener Str. 32, 10437 Berlin  <-  SHARC 3464: Kino Krokodil, Greifenhagener Straße 32, Berlin (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3760 AND [FFANr] = 2785;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3768 Freiluftkino Rehberge, Windhuker Strasse 52, 13351 Berlin  <-  openair 1003231: Freiluftkino Rehberge, Windhuker Straße, 13351 Berlin (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3768 AND [FFANr] = 1003231;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3769 Sommerkino Alsterdorfer Markt, Alsterdorfer Markt 5, 22297 Hamburg  <-  openair 1001276: Open-Air auf dem Alsterdorfer Markt, Alsterdorfer Markt, 22297 Hamburg (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3769 AND [FFANr] = 1001276;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3770 Fabrik.Kino, Sandberg 3a, 17235 Neustrelitz  <-  SHARC 1370: fabrik.kino - basiskulturfabrik, Sandberg 3a, Neustrelitz (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3770 AND [FFANr] = 3504;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3777 Filmbar - OpenAir auf der Dachterrasse, Bischofsgartenstr. 1, 50667 Köln  <-  SHARC 2852: Filmforum im Museum Ludwig, Bischofsgartenstr. 1, Köln (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3777 AND [FFANr] = 1575;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3778 Odonien Open-Air, Hornstr. 85, 50823 Köln  <-  openair 1001478: Odonien Open-Air-Kino, Hornstraße 85, 50823 Köln (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3778 AND [FFANr] = 1001478;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3787 UTOPOLIS, 45, avenue J.F.Kennedy, L1855 Luxemburg  <-  SHARC 1022: Kinepolis Belval (Utopolis), 7, avenue du Rock'n'Roll, Luxemburg / Esch-sur-Alzette (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3787 AND [FFANr] = 9550;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3836 Open-Air-Kino im Freibad, Brauweg 1, 37083 Göttingen  <-  openair 1000122: Open-Air-Kino im Freibad, Brauweg 60, 37073 Göttingen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3836 AND [FFANr] = 1000122;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3864 Filmtheater Wertingen, Hindenburgstr. 6, 86637 Wertingen  <-  SHARC 1396: Filmtheater Wertingen, Mühlgasse 10, Wertingen (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3864 AND [FFANr] = 2698;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3883 Kur-Filmtheater, Zillenbachstr. 22, 87541 Bad Hindelang  <-  FILMAGENTIN 1885: Kur-Filmtheater (GESCHLOSSEN), Zillenbachstr. 22, 87541 Bad Hindelang (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3883 AND [FFANr] = 2457;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3888 CVJM, Ulrichstrasse 29, 73033 Göppingen  <-  FILMAGENTIN 8013: CVJM Göppingen, Ulrichstraße 29, 73033 Göppingen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3888 AND [FFANr] = 4569;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3897 Filmpalast, Berliner Str. 40, 16515 Oranienburg  <-  SHARC 612: Filmpalast Oranienburg, Berliner Straße 40, Oranienburg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3897 AND [FFANr] = 2939;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3899 Soho House Berlin, Torstraße 1, 10119 Berlin  <-  SHARC 95: SOHO House Berlin, Torstraße 1, Berlin-Mitte (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3899 AND [FFANr] = 9494;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3903 Stadttheater Landsberg, Schlossergasse 381, 86899 Landsberg am Lech  <-  SHARC 1357: Filmforum im Stadttheater Landsberg, Schlossergasse 381a, Landsberg am Lech (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3903 AND [FFANr] = 3947;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3906 Augustinum, Stiftsbogen 74, 81375 München  <-  FILMAGENTIN 6735: Augustinum München-Neufriedenh., Stiftsbogen 74, 81375 München (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3906 AND [FFANr] = 4182;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3923 Filmpalast Kaufering, Viktor-Frankl-Strasse 7, 86916 Kaufering  <-  TOBIS 3766: Filmpalast, Viktor-Frankl Str. 7, 86916 Kaufering (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3923 AND [FFANr] = 4098;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3940 Freiluftkino Mitte, Rosenthaler Str. 39, 10178 Berlin  <-  openair 1000431: open air Mitte, Rosenthaler Str. 39, 10178 Berlin (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3940 AND [FFANr] = 1000431;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3972 Filmfest Eberswalde, Eisenbahnstraße 5, 16225 Eberswalde  <-  FILMAGENTIN 7150: Filmfest Eberswalde, Eisenbahnstr. 5, 16225 Eberswalde-Finow (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3972 AND [FFANr] = 4050;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3985 KDW Kulturverein "dada" e.V., Am Waschpohl 20, 24534 Neumünster  <-  FILMAGENTIN 6951: Kino im KDW, Waschpohl 20, 24534 Neumünster (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3985 AND [FFANr] = 3499;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3986 City 46, Birkenstr. 1, 28195 Bremen  <-  SHARC 2915: City 46 Kommunalkino Bremen e.V., Birkenstraße 1, Bremen (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3986 AND [FFANr] = 1342;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 3995 Stadtkino, Max- Eyth- Str. 1, 73230 Kirchheim  <-  TOBIS 1114: koki - Kommunales Kino Kirchheim unter Teck, Max-Eyth-Str. 1, 73230 Kirchheim/Teck (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 3995 AND [FFANr] = 4915;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4012 STARMEXX Erlebniskino, Im Naabtalpark 48, 93133 Burglengenfeld  <-  TOBIS 3797: Starmexx, Im Naabtalpark 48, 93133 Burglengenfeld (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4012 AND [FFANr] = 4143;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4024 Gerniale Kino Open Air, Theatron, Gern, 84307 Eggenfelden  <-  SHARC 3228: Gerniale Kino Open Air 2026, Pfarrkirchener Straße 12, Eggenfelden (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4024 AND [FFANr] = 9226;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4030 Kurlichtspiele Klinikum Bad Bramstedt, Oskar-Alexander-Str. 26, 24576 Bad Bramstedt  <-  TOBIS 89: Kino Bad Bramstedt, Oskar-Alexander Str.26, 24576 Bad Bramstedt (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4030 AND [FFANr] = 1003;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4033 Festungsflimmern Open Air, Beethovenstrasse 5 D, 97080 Würzburg  <-  openair 1000926: Festungsflimmern, Beethovenstrasse, 5d , 2 OG, 97080 Würzburg (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4033 AND [FFANr] = 1000926;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4036 Open Air Kino im MAKK, An der Rechtschule, 50667 Köln  <-  openair 1000687: Open Air Kino im MAKK, An der Rechtschule, 50667 Köln (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4036 AND [FFANr] = 1000687;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4037 KulturKino Zwenkau, Hugo-Haase-Str. 9, 04442 Zwenkau  <-  TOBIS 3779: KulturKino Zwenkau, Hugo-Haase-Str.9, 04442 Zwenkau (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4037 AND [FFANr] = 4326;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4040 Sommerkino Kulturforum Potsdamer Platz, Zufahrt über Stauffenbergstr. 43, 10785 Berlin  <-  SHARC 86: CinemaxX Berlin Potsdamer Platz, Potsdamer Str.5/ Eingang Voxstr. 2, Berlin (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4040 AND [FFANr] = 2841;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4041 Passage für Comedy Filmfest, Hainstr. 19a, 04109 Leipzig  <-  SHARC 1000: Passage Kinos, Hainstraße 19a, Leipzig (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4041 AND [FFANr] = 3134;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4047 Mercedes-Benz-Museum Open Air Kino, Mercedesstraße 100, 70372 Stuttgart  <-  openair 1000582: Mercedes Benz Open Air, Mercedesstraße 100, 70372 Stuttgart (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4047 AND [FFANr] = 1000582;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4059 Lichtspiele Wadern, Oberstrasse 10, 66687 Wadern  <-  FILMAGENTIN 2980: Lichtspiele Wadern, Oberstr. 10, 66687 Wadern (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4059 AND [FFANr] = 2753;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4088 Collegium Augustinum, Weierweg 10, 79111 Freiburg  <-  FILMAGENTIN 7057: Augustinum Freiburg, Weierweg 10, 79111 Freiburg i. Br. (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4088 AND [FFANr] = 4183;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4089 Kino Central, Blaicherstraße 1, 72250 Freudenstadt  <-  SHARC 2233: Central Kino, Blaicherstraße 1, Freudenstadt (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4089 AND [FFANr] = 2090;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4093 Augustinum Detmold, Augustinum Detmold; Römerweg 9, 32760 Detmold  <-  FILMAGENTIN 6677: Augustinum Detmold, Römerweg 9, 32760 Detmold (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4093 AND [FFANr] = 4181;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4094 Kommunales Kino im Kinocenter vor dem Kremper Tor, Vor dem Kremper Tor 5, 23730 Neustadt/Holstein  <-  SHARC 2343: Kinocenter vor dem Kremper Tor 5 (inkl. Kommunales Kino), Vor dem Kremper Tor 5, Neustadt i. Holstein (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4094 AND [FFANr] = 1067;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4107 Hochseekino, Nordostgelände 1430, 27498 Helgoland  <-  SHARC 2315: Hochseekino, Nord-Ostgelände 1430, Helgoland (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4107 AND [FFANr] = 4202;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4113 naturstrom-openairkino Rheinauhafen, Harry-Blum-Platz 1, 50678 Köln  <-  FILMAGENTIN 7144: Naturstrom-Openairkino Rheinauhafen, Harry-Blum-Platz 1, 50678 Köln (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4113 AND [FFANr] = 1001101;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4120 Freiwillige Selbstkontrolle der Filmwirtschaft Gmb, Murnau Straße 6, 65189 Wiesbaden  <-  SHARC 891: Filmtheater Murnau (FSK GmbH - Murnau Stiftung), Murnaustraße 6, Wiesbaden (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4120 AND [FFANr] = 4038;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4126 Open Air, Kaiser-Joseph-Straße 270, 79098 Freiburg  <-  TOBIS 631: Friedrichsbau-Apollo, Kaiser Josef Str. 270, 79098 Freiburg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4126 AND [FFANr] = 2084;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4140 Filmwelt Lippe, Daimler Straße 15a, 32791 Lage  <-  SHARC 2742: Filmwelt Lippe, Daimlerstraße 15a, Lage (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4140 AND [FFANr] = 4196;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4155 CineWaasserhaus (alt), Avenue des Bains, 5610 Mondorf-les-Bains (alt)  <-  SHARC 1842: CineWaasserhaus, Avenue des Bains 12, Mondorf-les-Bains (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4155 AND [FFANr] = 9548;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4158 Kino Alte Brauerei Stegen, Landsberger Str. 57, 82266 Stegen  <-  FILMAGENTIN 7213: Kino Alte Brauerei Stegen, Landsberger Str. 57, 82266 Inning am Ammersee (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4158 AND [FFANr] = 2249;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4164 Ries Theater, Kohlenmarkt 4, 86720 Nördlingen  <-  TOBIS 1293: Ries, Kohlenmarkt 4, 86720 Nördlingen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4164 AND [FFANr] = 2574;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4168 Kulturhaus Lyz, St.-Johann-Str. 18, 57074 Siegen  <-  TOBIS 1557: Filmclub Kurbelkiste, St.-Johann-Str. 18, 57074 Siegen (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4168 AND [FFANr] = 3700;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4182 Roxy Holzminden, Mühlengraben 12 / Fürstenbergerstr. 5, 37603 Holzminden  <-  TOBIS 2925: Neues Roxy, Fürstenberger Str. 5, 37603 Holzminden (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4182 AND [FFANr] = 1236;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4187 Huerta & Dullroy Mobile Kino, Fanninger Str. 5, 10365 Berlin  <-  TOBIS 3986: Mobiles Kino, Fanninger Str. 5, 10365 Berlin (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4187 AND [FFANr] = 4147;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4188 Ehinger City Filmfest, Weitzmannstr. 5, 89584 Ehingen  <-  FILMAGENTIN 1436: Central-Center, Weitzmannstr. 5, 89584 Ehingen/Donau (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4188 AND [FFANr] = 2065;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4189 Open-Air Filmnächte Mosbach, Großer Elzpark, 74821 Mosbach-Neckarelz  <-  openair 1000217: Open Air Filmnächte Mosbach, Im Grossen Elzpark, 74821 Mosbach (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4189 AND [FFANr] = 1000217;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4198 Sommerkino Offenburg, An der Reithalle, 77652 Offenburg  <-  openair 1000246: Sommerkino Offenburg, Reithalle, Moltkestraße 31, 77652 Offenburg (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4198 AND [FFANr] = 1000246;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4199 Kieswerk-Open-Air, Mattrain 12, 79576 Weil am Rhein  <-  FILMAGENTIN 7569: Open Air im Kieswerk, Mattrain 12, Dreiländergarten, 79576 Weil am Rhein (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4199 AND [FFANr] = 1000323;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4200 Palatin für Alle-Welt-Kino, Hintere Bleiche 6-8, 55116 Mainz  <-  TOBIS 3693: Palatin, Hintere Bleiche 6-8, 55116 Mainz (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4200 AND [FFANr] = 1978;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4209 Sommernachtskino, Brunnenstr. 3, 72074 Tübingen  <-  openair 1001719: Sommernachtskino Tübingen, Brunnenstraße 3, hinter dem Technischen Rathaus, 72074 Tübingen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4209 AND [FFANr] = 1001719;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4217 Sommerkino Blinkfeuer, Ernst-Moritz-Arndt-Str.1b, 18347 Dierhagen  <-  FILMAGENTIN 4801: Sommerkino Dierhagen, Ernst-Moritz-Arndt-Str. 1b, 18347 Dierhagen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4217 AND [FFANr] = 3006;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4218 Sommerkino Wustrow, Strandstraße. 53a, 18347 Wustrow  <-  FILMAGENTIN 4353: Sommerkino Wustrow, Strandstr. 53a, 18347 Wustrow (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4218 AND [FFANr] = 3012;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4219 Sommerkino Seestern, Budentannenweg 2, 18146 Markgrafenheide  <-  SHARC 3658: Kino Seestern in Markgrafenheide 2025, Budentannenweg  2, Markgrafenheide (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4219 AND [FFANr] = 1718;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4241 Cineplex Gotha, Gartenstrasse 31, 99867 Gotha  <-  TOBIS 3916: Cineplex Gotha, Gartenstr. 31, 99867 Gotha (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4241 AND [FFANr] = 4238;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4247 City Kino Wedding im Centre Français, Müllerstr. 74, 13349 Berlin  <-  TOBIS 2635: City Wedding, Müllerstr. 74, 13349 Berlin (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4247 AND [FFANr] = 2834;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4248 Lichtspiel Schneverdingen, Oststrasse 31, 29640 Schneverdingen  <-  FILMAGENTIN 7331: Lichtspiel Schneverdingen, Oststr. 31, 29640 Schneverdingen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4248 AND [FFANr] = 4236;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4252 Kamp-Theater, Severinstraße 4, 18209 Bad Doberan  <-  TOBIS 2322: Kamp-Theater, Severinstr. 4, 18209 Bad Doberan (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4252 AND [FFANr] = 2974;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4254 Il Kino, Nansenstraße 22, 12047 Berlin  <-  FILMAGENTIN 7317: iL Kino, Nansenstrasse 22, 12047 Berlin (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4254 AND [FFANr] = 4243;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4257 Mobile Kino, Fanninger Str. 5, 10365 Berlin  <-  TOBIS 3986: Mobiles Kino, Fanninger Str. 5, 10365 Berlin (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4257 AND [FFANr] = 4147;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4287 Zebra-Open-Air im Neuwerk, Oberlohnstraße 3, 78467 Konstanz  <-  openair 1000176: Zebra Kino Open Air 2025, Oberlohnstraße 3, 78467 Konstanz (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4287 AND [FFANr] = 1000176;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4319 Kamino, Ziegelweg 3, 72764 Reutlingen  <-  TOBIS 3936: Kamino, Ziegelweg 3, 72764 Reutlingen (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4319 AND [FFANr] = 4268;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4321 Caligari für Exground, Marktplatz 9, 65183 Wiesbaden  <-  FILMAGENTIN 3960: Caligari Filmbühne, Marktplatz 9, 65183 Wiesbaden (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4321 AND [FFANr] = 1909;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4329 Caligari Filmbühne für Medienzentrum e.V., Hochstättenstraße 6-10, 65183 Wiesbaden  <-  SHARC 2199: Caligari FilmBühne, Schillerplatz 1-2, Wiesbaden (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4329 AND [FFANr] = 1909;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4369 Cineplexx Bozen, Schlachthofstrasse 53/A, 39100 Bozen (IT)  <-  SHARC 474: Filmtreff Kaltern und Open Air 2025, Schlachthofstrasse 53/A Via Macello, Bozen (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4369 AND [FFANr] = 9365;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4406 Augustinum Heidelberg, Jaspersstraße 2, 69126 Heidelberg  <-  FILMAGENTIN 7045: Augustinum Heidelberg, Jasperstr. 2, 69126 Heidelberg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4406 AND [FFANr] = 4178;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4407 StattKino Lohr im Weinhaus Mehling, Hauptstrasse 30, 97816 Lohr  <-  FILMAGENTIN 7503: stattKino (im Kulturkeller des Weinhaus Mehling), Hauptstrasse 30, 97816 Lohr/Main (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4407 AND [FFANr] = 4381;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4427 Castello Kino, Am Castello 3, 01609 Gröditz  <-  TOBIS 3059: Castello, Am Castello 3, 01609 Gröditz (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4427 AND [FFANr] = 3462;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4440 Regina Filmtheater Pegnitz, Pfarrer-Dr.-Vogel-Str. 7, 91257 Pegnitz  <-  TOBIS 1247: Regina, Dr.-Pfarrer-Vogel-Str. 7, 91257 Pegnitz (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4440 AND [FFANr] = 2612;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4451 Klick Kino, Windscheidstraße 19, 10627 Berlin  <-  TOBIS 1760: Klick, Windscheidstr. 19, 10627 Berlin (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4451 AND [FFANr] = 2882;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4464 Augustinum Kassel, Im Druseltal 12, 34131 Kassel  <-  FILMAGENTIN 7564: Augustinum Kassel, im Duseltal 12, 34131 Kassel (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4464 AND [FFANr] = 4299;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4470 Augustinum München-Neufriedenheim, Stiftsbogen 74, 81375 München  <-  FILMAGENTIN 6735: Augustinum München-Neufriedenh., Stiftsbogen 74, 81375 München (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4470 AND [FFANr] = 4182;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4485 Filmnächte Scheibenholz, Rennbahnweg 2 A, 04107 Leipzig  <-  openair 1000189: Filmnächte Leipzig Scheibenholz, Rennbahnweg 2A, 04107 Leipzig (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4485 AND [FFANr] = 1000189;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4495 Campus Filmnächte, Würzburger Strasse 45, 63743 Aschaffenburg  <-  openair 1000008: Campus Filmnächte, Würzburger Straße 45, 63739 Aschaffenburg (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4495 AND [FFANr] = 1000008;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4499 Bürgerhaus Unterföhring, Münchner Str.65, 85774 Unterföhring  <-  FILMAGENTIN 7636: Bürgerhaus Unterföhring, Münchner Str. 65, 85774 Unterföhring (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4499 AND [FFANr] = 4316;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4502 Schlossflimmern - Open Air, Schloßstraße 3, 89407 Dillingen/Donau  <-  openair 1001321: Schlossflimmern Dillingen, Schlossstrasse 3, 89407 Dillingen an der Donau (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4502 AND [FFANr] = 1001321;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4505 Spreewälder Filmsommer, Karl-Marx-Str. 69, 03044 Cottbus  <-  SHARC 1895: FilmFestival Cottbus 2026, Karl-Marx-Str.69, Cottbus (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4505 AND [FFANr] = 3715;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4517 CineStar - Der Filmpalast Neumünster, Kuhberg 47-51, 24534 Neumünster  <-  TOBIS 3507: CineStar, Kuhberg 47-51, 24534 Neumünster (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4517 AND [FFANr] = 3551;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4521 Ostentor (für HEIMSPIEL), Adolf-Schmetzer-Straße 5, 93055 Regensburg  <-  TOBIS 1358: Ostentor, Adolf-Schmetzer-Str. 5, 93055 Regensburg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4521 AND [FFANr] = 2624;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4522 Kinos Andreasstadel (für HEIMSPIEL), Andreasstraße 28, 93059 Regensburg  <-  TOBIS 3700: Kinos im Andreasstadel, Andreasstraße 28, 93059 Regensburg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4522 AND [FFANr] = 3836;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4532 Capitol Kino, Kortumstraße 51, 44787 Bochum  <-  SHARC 448: Capitol Kino GmbH Bochum, Kortumstraße 51, Bochum (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4532 AND [FFANr] = 1407;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4539 CineBaar, Friedhofstrasse, 78166 Donaueschingen  <-  TOBIS 4052: CineBaar, Friedhofstrasse, 78166 Donaueschingen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4539 AND [FFANr] = 4246;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4540 Kulturinitiative Warstein, Hohler Weg 30a, 59581 Warstein  <-  FILMAGENTIN 7949: Kulturinitiative Warstein e.V., Pietrapaola Platz 4, 59581 Warstein (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4540 AND [FFANr] = 4354;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4541 Kur Theater, Louisenstrasse 58, 61348 Bad Homburg  <-  TOBIS 3989: Kurtheater Bad Homburg, Louisenstrasse 58, 61348 Bad Homburg (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4541 AND [FFANr] = 4279;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4567 Ostseekino Dranske, Starrvitz 15, 18556 Dranske  <-  TOBIS 4064: Ostseekino Dranske Rügen, Starrvitz 15, 18556 Dranske (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4567 AND [FFANr] = 8866;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4575 Filmhaus Bielefeld e.V., August-Bebel-Str. 94, 33602 Bielefeld  <-  TOBIS 636: Offkino, August-Bebel-Str. 94, 33602 Bielefeld (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4575 AND [FFANr] = 1394;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4580 Ferienzentrum Schloss Dankern, 49733 Haren/Ems  <-  SHARC 2177: Ferienzentrum Schloss Dankern, Schloss Dankern, Haren an der Ems (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4580 AND [FFANr] = 1223;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4582 Kinepolis Kirchberg, 45, avenue JF Kennedy, 1855 Luxemburg (LUX)  <-  SHARC 1023: Kinepolis Kirchberg - IMAX, 45 Av J.F Kennedy, Luxemburg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4582 AND [FFANr] = 9539;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4583 Kinepolis Belval, 7, avenue du Rock'n'Roll, 4361 Esch-sur-Alzette (LUX)  <-  SHARC 1022: Kinepolis Belval (Utopolis), 7, avenue du Rock'n'Roll, Luxemburg / Esch-sur-Alzette (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4583 AND [FFANr] = 9550;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4592 Open Air Kino Biesdorfer Parkbühne, Nordproemenade 5, 12683 Berlin  <-  openair 1000033: OA Biesdorfer Parkbühne, Nordpromenade 5, 12683 Berlin (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4592 AND [FFANr] = 1000033;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4629 Ciné Utopia, avenue de la faïencerie 16, 1510 Luxemburg (LUX)  <-  SHARC 1197: Ciné Utopia, 45, av.J.F.Kennedy, Luxemburg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4629 AND [FFANr] = 9385;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4649 klappstuhl-kultur, Brauerstr. 62-64, 25548 Kellinghusen  <-  TOBIS 4237: Klappstuhlkultur e.V., Brauerstraße 62-64, 25548 Kellinghusen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4649 AND [FFANr] = 4234;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4660 SommerOpen-Air-Kino im Kreml, Burgschwalbacher Str. 8, 65623 Zollhaus, Hahnstätten  <-  openair 1000841: Sommer Open Air-Kino im Kreml, Burgschwalbacher Str. 8, 65623 Hahnstätten (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4660 AND [FFANr] = 1000841;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4662 KulturKinoKaimt e. V., Kurtriererstraße 40, 56856 Zell-Kaimt (Mosel)  <-  FILMAGENTIN 7625: KulturKinoKaimt e.V., Kurtriererstraße 40, 56856 Zell / Mosel (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4662 AND [FFANr] = 4331;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4672 Zittauer Filmnächte, Freilichtbühne Weinau, 02763 Zittau  <-  openair 1000342: Zittauer Filmnächte, Freilichtbühne Weinau, 02763 Zittau (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4672 AND [FFANr] = 1000342;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4673 Kino Heimat, Biergasse 5, 54497 Morbach  <-  TOBIS 4079: Kino "Heimat", Biergasse 5, 54497 Morbach (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4673 AND [FFANr] = 4392;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4703 Ostseebad Göhren Kinohalle, Am Kleinbahnhof 1, 18586 Göhren  <-  TOBIS 3615: Kinohalle-Waldkino, Am Kleinbahnhof 1, 18586 Göhren (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4703 AND [FFANr] = 2981;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4706 Cinema, Ulmenstr. 2, 15526 Bad Saarow  <-  FILMAGENTIN 7918: Cinema Bad Saarow, Ulmenstraße 2, 15526 Bad Saarow (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4706 AND [FFANr] = 4451;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4709 Roxy Kitzingen, Rosenberg 3, 97318 Kitzingen  <-  TOBIS 3379: Roxy Kino Kitzingen, Rosenberg 3, 97318 Kitzingen (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4709 AND [FFANr] = 2477;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4756 Cinéstarlight, 1b, rue du Centenaire, L3475 Dudelange  <-  SHARC 1025: Starlight/Kulturhuef/Orion/Prabelli/LeParis/Kinoler, Rue du Centenaire 1B, Dudelange (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4756 AND [FFANr] = 9544;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4760 Kino im Rind, Mainstraße 11, 65428 Rüsselsheim  <-  FILMAGENTIN 7695: Kulturzentrum "das Rind", Mainstr. 11, 65428 Rüsselsheim (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4760 AND [FFANr] = 4027;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4771 CineKursaal, 8, rue des Martyrs, L-3739 Rumelange (lux)  <-  SHARC 1292: CineKursaal, 8 Rue des Matyrs, Rumelange (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4771 AND [FFANr] = 9343;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4772 CineWaasserhaus, Avenue des Bains, L-5610 Mondorf-les-Bain (lux)  <-  SHARC 1842: CineWaasserhaus, Avenue des Bains 12, Mondorf-les-Bains (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4772 AND [FFANr] = 9548;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4783 Autokino Düsseldorf, P1 - neben der Merkur-Spiel-Arena/Messe, 40474 Düsseldorf  <-  SHARC 2379: Autokino Düsseldorf April 2020, Arenastr. 1 / P1 -Merkurarena, Düsseldorf (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4783 AND [FFANr] = 1470;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4791 Autokino Heilbronn, Festplatz Theresienwiese, 74072 Heilbronn  <-  TOBIS 4108: Autokino Heilbronn, Festplatz Theresienwiese, 74072 Heilbronn (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4791 AND [FFANr] = 4306;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4792 Autokino Zollverein, Arendahls Wiese, 45141 Essen  <-  TOBIS 778: Autokino, Sulterkamp 70, 45356 Essen (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4792 AND [FFANr] = 1505;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4814 Messeflimmern Autokino, Am Messezentrum 5, 86159 Augsburg  <-  SHARC 3259: Autokino Messeflimmern, Obstmarkt 5, Augsburg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4814 AND [FFANr] = 3606;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4859 Autokino Rostock im IGA Park, Schmarl-Dorf 40, 18106 Rostock  <-  TOBIS 4142: Autokino Rostock im IGA Park, Schmarl-Dorf 40, 18106 Rostock (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4859 AND [FFANr] = 1972;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4860 Filmriss Autokino, An der Drehbank 18, 58285 Gevelsberg  <-  TOBIS 3417: Filmriss Kino, Rosendahlerstr. 18, 58285 Gevelsberg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4860 AND [FFANr] = 3771;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4866 Freiluftkino unter Eichen, Lindower Weg 2, 14929 Treuenbrietzen  <-  TOBIS 4199: Freiluftkino unter Eichen, Lindower Weg 2, 14929 Treuenbrietzen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4866 AND [FFANr] = 8838;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4872 Open Air Kino Parkbühne, Karl Tauchnitz Str, 04275 Leipzig  <-  TOBIS 4143: Open Air Kino Parkbühne, Karl Tauchnitz Strasse, 04275 Leipzig (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4872 AND [FFANr] = 4153;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4878 Cineplex Cinespace Autokino Waterfront, AG-Weser-Straße 1, 28237 Bremen  <-  TOBIS 3409: Cineplex Cinespace, AG-Weser-Straße 1, 28237 Bremen (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4878 AND [FFANr] = 3756;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4879 filmnächte im Freibad Freisdorf, Margaretenstr. 14, 53175 Bonn  <-  openair 1001081: Filmnächte im Freibad Friesdorf, Margaretenstraße 14, 53175 Bonn (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4879 AND [FFANr] = 1001081;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4880 Open Air Kino im Innenhof, Fallenbrunnen 17, 88045 Friedrichshafen  <-  TOBIS 3150: Studio 17, Fallenbrunnen 17, 88045 Friedrichshafen (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4880 AND [FFANr] = 3514;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4886 Open Air Tonwerk Dorfen, Orlfing 1, 84405 Dorfen  <-  TOBIS 4169: Freiluftkino im Tonwerk Dorfen, Orlfing 1, 84405 Dorfen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4886 AND [FFANr] = 1002022;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4887 Mobile Kino The Student Hotel, Alexanderstr. 40, 10179 Berlin  <-  TOBIS 3986: Mobiles Kino, Fanninger Str. 5, 10365 Berlin (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4887 AND [FFANr] = 4147;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4890 Sommernachtskino, Schlossplatz, 48143 Münster  <-  SHARC 958: Sommernachtskino -  Schloß OpenAir 2026, Albersloher Weg 14, Münster (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4890 AND [FFANr] = 9470;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4913 IMAX 3D Kino, Museumsplatz, 74889 Sinsheim  <-  TOBIS 3952: IMAX 3D Laser 4K Kino Sinsheim, Museumsplatz, 74889 Sinsheim (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4913 AND [FFANr] = 4283;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4943 Open Air Laupheim, Gustav-Stresemann-Straße 3, 66806 Ensdorf  <-  SHARC 2467: Evented GmbH, Gustav-Stresemann-Straße 3, Ensdorf (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4943 AND [FFANr] = 9230;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4944 Open Air Kino Regensburg, Donaustaufer Straße 258, 93055 Regensburg  <-  openair 1002615: Open Air Kino Regensburg, Donaustaufer Straße 258, 93055 Regensburg (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4944 AND [FFANr] = 1002615;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4953 Gersthofer Kinosommer, Schulstrasse/Donauwörther Strasse, 86368 Gersthofen  <-  FILMAGENTIN 7945: Gersthofer Kinosommer, Schulstrasse/Donauwörther Strasse, 86368 Gersthofen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4953 AND [FFANr] = 1002293;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4960 Open Air Kino im Biergarten Vier Linden, Siegburger Str. 25, 40591 Düsseldorf  <-  openair 1000068: Vier Linden Open Air Kino, Siegburger Str. 25, 40591 Düsseldorf (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4960 AND [FFANr] = 1000068;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4961 zeise open air 2021, Platz der Republik 1, 22765 Hamburg  <-  openair 1000952: Zeise Open Air 2025, Platz der Republik 1, 22765 Hamburg (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4961 AND [FFANr] = 1000952;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4964 Kinosommer im Waschhaus, Schiffbauergasse 6, 14469 Potsdam  <-  TOBIS 2595: Kinosommer Waschhaus, Schiffbauergasse 6, 14467 Potsdam (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4964 AND [FFANr] = 1130;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4969 Autokino Nürnberg, Flughafenstr. 100, 90411 Nürnberg  <-  TOBIS 783: Autokino Nürnberg, Flughafenstr. 100, 90411 Nürnberg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4969 AND [FFANr] = 4562;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4972 Filmnächte Cottbus Spreeauenpark, Kiekebuscher Allee, Spreeauenpark, 03042 Cottbus  <-  TOBIS 4201: Filmnächte Cottbus Spreeauenpark, Kiekebuscehr Allee, Spreeauenpark, 03042 Cottbus (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4972 AND [FFANr] = 2312;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4973 Mauerflimmern Open Air, Würzburger Str.2, 90762 Fürth  <-  openair 1000816: Mauerflimmern, Würzburger Str. 2, 90762 Fürth (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4973 AND [FFANr] = 1000816;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4981 Bad Tabarzer Sommerkino 2021, Kurpark Winkelhof, 99891 Tabarz / Thüringer Wald  <-  openair 1000302: Bad Tabarzer Sommerkino 2025, Kurpark Winkelhof, 99891 Bad Tabarz (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4981 AND [FFANr] = 1000302;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4982 Mondkino OPEN AIR, Moltkestr. 3, 76530 Baden Baden  <-  openair 1000782: Mondkino, Moltkestraße 3, 76530 Baden-Baden (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4982 AND [FFANr] = 1000782;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4985 Sommerkino im Tierpark, Querallee 8, 06846 Dessau  <-  TOBIS 4324: OA Sommerkino im Tierpark, Querallee 8, 06846 Dessau (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4985 AND [FFANr] = 1920;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4986 Filmnächte Krabat-Mühle Schwarzkollm, Koselbruch 22, 02977 Hoyerswerda  <-  openair 1001033: Filmnächte Krabat-Mühle Schwarzkollm, Koselbruch 22, 02977 Hoyerswerda (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4986 AND [FFANr] = 1001033;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4988 Filmnächte Kinoptikum unterwegs an der Rochuskapel, Orbankai 3-4, 84034 Landshut  <-  TOBIS 737: Kinoptikum, Nahensteig 189, 84028 Landshut (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4988 AND [FFANr] = 3651;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 4999 Sommernachtskino am 5-Täler-Bad, Seitenstraße 27, 73312 Geislingen  <-  openair 1001669: Sommernachtskino Geislingen, Seitenstraße 27, 73312 Geislingen an der Steige (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 4999 AND [FFANr] = 1001669;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5003 Zoom Open Air im Rathaus Innenhof, Uhlstr. 3, 50321 Brühl  <-  SHARC 1776: Zoom, Uhlstraße 3, Brühl (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5003 AND [FFANr] = 1430;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5007 Sommerkino an der Markthalle, Markranstädter Str. 8, 04229 Leipzig  <-  openair 1002020: Schaubühne Sommerkino an der Plagwitzer Markthalle, Markranstädter Str. 8, 04229 Leipzig (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5007 AND [FFANr] = 1002020;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5021 Open Air Kino Reutlingen, Wilhelmstraße 69/Spitalhof, 72764 Reutlingen  <-  openair 1002380: Open Air Kino Reutlingen, Wilhelmstraße 69, 72764 Reutlingen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5021 AND [FFANr] = 1002380;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5029 Königsbrunner Kinosommer, Bürgermeister-Wohlfarth-Str. 81, 86343 Königsbrunn  <-  FILMAGENTIN 4939: Cineplex Königsbrunn, Bürgermeister-Wohlfarth-Str. 81, 86343 Königsbrunn (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5029 AND [FFANr] = 2479;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5032 Lichtburg Open Air Kino, Unter den Eichen 19, 49448 Lemförde  <-  SHARC 2444: Lichtburg Lemförde / Quernheim, Unter den Eichen 19, Lemförde-Quernheim (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5032 AND [FFANr] = 1246;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5039 Sommerkino am Schloss Charlottenburg, Spandauer Damm 10-22, 14059 Berlin  <-  FILMAGENTIN 7947: Sommerkino am Schloss Charlottenburg, Spandauer Damm 10-22, 14059 Berlin (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5039 AND [FFANr] = 3831;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5041 Sommerkino im WUK, WUK Theater Quartier, Holzplatz 7a, 06110 Halle/Saale  <-  TOBIS 4160: Sommerkino - SEHR KOMISCHE ZEITEN, WUK Theater Quartier - Holzplatz 7a, 06110 Halle/Saale (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5041 AND [FFANr] = 3613;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5042 filmnächte Dortmund, Heinz-Nixdorf-Str., Phönix West Hochofen, 44263 Dortmund  <-  TOBIS 4222: Filmnächte Dortmund, Heinz-Nixdorf-Straße - Phönix West Hochofen, 44263 Dortmund (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5042 AND [FFANr] = 3906;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5043 Open Air Kino Astoria, Sankt Marien Str. 29, 16909 Wittstock  <-  SHARC 702: Kino Astoria, Sankt Marien Str. 29, Wittstock-Dosse (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5043 AND [FFANr] = 2967;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5051 CineradoPlex Freising, Münchener Str. 32a, 85354 Freising  <-  TOBIS 4231: Cinerado Plex, Münchener Str. 32, 85354 Freising (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5051 AND [FFANr] = 4581;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5058 Open Air Kino im Wildpark, Wildpark 1, 97980 Bad Mergentheim  <-  openair 1002325: Open Air im Wildpark, Wildpark 1, 97980 Bad Mergentheim (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5058 AND [FFANr] = 1002325;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5066 Kino ist Programm e.V. im Kunst- und Kulturhaus NE, Gerberplatz 1, 95445 Bayreuth  <-  FILMAGENTIN 7332: Kino ist Programm e.V., Gerberplatz 1, 95445 Bayreuth (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5066 AND [FFANr] = 4572;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5069 Kino im Kastanienhof, Wilhelmstr. 38, 64646 Heppenheim  <-  SHARC 1544: Saalbau-Filmtheater (inkl. OA Kastanienhof), Wilhelmstraße 38, Heppenheim (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5069 AND [FFANr] = 1844;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5071 Kino Casablanca Art House, Zum Quellenpark 2, 65812 Bad Soden  <-  FILMAGENTIN 7942: CasaBlanca Art House, Am Quellenpark 2, 65812 Bad Soden am Taunus (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5071 AND [FFANr] = 1774;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5074 Capitol Hann. München, Lange Str. 47, 34346 Hann.-Münden  <-  TOBIS 4235: Capitol Hann. Münden, Lange Str. 47, 34346 Hann.-Münden (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5074 AND [FFANr] = 1209;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5080 Filmwerk Gütersloh, Kaiserstrasse 15, 33330 Gütersloh  <-  TOBIS 3122: Filmwerk Gütersloh, Kaiserstr. 15, 33330 Gütersloh (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5080 AND [FFANr] = 3510;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5082 PRISMA Cinema Halle-Neustadt, Neustädter Passage 17, 06122 Halle/Saale  <-  SHARC 128: Prisma Cinema  Halle, Neustädter Passage 17d, Halle (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5082 AND [FFANr] = 3566;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5085 Caligari für Internationales Trickfilmfestival, Marktplatz 9, 65183 Wiesbaden  <-  FILMAGENTIN 3960: Caligari Filmbühne, Marktplatz 9, 65183 Wiesbaden (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5085 AND [FFANr] = 1909;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5088 Maingau Open Air Kino, Offenthaler Str. 85, 63128 Dietzenbach  <-  openair 1000059: Maingau Open-Air-Kino 2025, Offenthaler Str. 85, 63128 Dietzenbach (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5088 AND [FFANr] = 1000059;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5094 Freiluftkino im Schillerhaus, Schillerstr. 25, 07407 Rudolstadt  <-  openair 1002563: Freiluftkino im Schillerhaus, Schillerstraße 25, 07407 Rudolstadt (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5094 AND [FFANr] = 1002563;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5098 Mobiles Kino Uckermark, Prenzlauer Allee 6, 17268 Templin  <-  SHARC 1173: Kino im Multikulturellen Centrum Templin // Mobiles Kino Uckermark, Prenzlauer Allee 6, Templin (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5098 AND [FFANr] = 2963;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5100 Open Air Kino Jülich, Rosengarten im Brückenkopf-Park, 52428 Jülich  <-  openair 1000683: Open Air Kino Jülich, Rosengarten im Brückenkopf-Park, 52428 Jülich (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5100 AND [FFANr] = 1000683;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5103 Freiluftkino INSEL@ATELIER GARDENS, Oberlandstr. 26-35, 12099 Berlin  <-  openair 1003050: Freiluftkino INSEL @ ATELIER GARDENS, Oberlandstraße, 12099 Berlin (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5103 AND [FFANr] = 1003050;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5105 Kino Open Air im Krönbacken, Michaelisstr. 10, 99084 Erfurt  <-  openair 1000081: Kinoklub Open Air im Krönbacken, Michaelisstraße 10, 99084 Erfurt (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5105 AND [FFANr] = 1000081;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5111 Freiluftkino am Spreebogen, Spreegasse 10, 02625 Bautzen  <-  openair 1001495: FreiluftKino am Spreebogen, Spreegasse 10, 02625 Bautzen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5111 AND [FFANr] = 1001495;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5115 Lichtburg Open Air am Dom, Domplatz / Kettwiger Straße, 45127 Essen  <-  openair 1002023: Lichtburg Open Air am Dom, Domplatz / Kettwiger Straße, 45127 Essen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5115 AND [FFANr] = 1002023;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5127 Kino Schömberg, Schwarzwaldstr. 6, 75328 Schömberg  <-  FILMAGENTIN 2742: Kurtheater, Schwarzwaldstr. 6, 75328 Schömberg/Schw. (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5127 AND [FFANr] = 2222;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5139 Freiluft-Kinowoche im Bornheimer Ratskeller, Kettelerallee 72, 60385 Frankfurt  <-  openair 1003109: Freiluft-Kinowoche Bornheimer Ratskeller, Kettelerallee 72, 60385 Frankfurt am Main (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5139 AND [FFANr] = 1003109;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5141 Sommer im Schloss, Schloßgartenstr. 2, 64331 Weiterstadt  <-  openair 1002917: Sommerkino Weiterstadt, Schloßgartenstraße 2, 64331 Weiterstadt (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5141 AND [FFANr] = 1002917;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5180 Casablanca für Langenwasser, Brosamerstr. 12, 90459 Nürnberg  <-  TOBIS 229: Casablanca, Brosamerstraße 12, 90459 Nürnberg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5180 AND [FFANr] = 2585;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5218 SubaLi Wanderkino, Wahlershäuser Str. 27, 34117 Kassel  <-  FILMAGENTIN 7971: SubaLi Wanderkino, Wahlershäuser Str. 27, 34130 Kassel (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5218 AND [FFANr] = 1002850;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5226 Filmtheater Colosseum, Schönhauser Allee 123, 10437 Berlin  <-  SHARC 225: Filmtheater Colosseum GmbH (Saal 1-3), Schönhauser Allee 123, Berlin-Prenzlauer Berg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5226 AND [FFANr] = 2857;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5241 Das neue CAPITOL, Im Herrengarten 8, 57319 Bad Berleburg  <-  FILMAGENTIN 939: Das neue Capitol, Im Herrengarten 8, 57319 Bad Berleburg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5241 AND [FFANr] = 1379;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5245 Programmkino KÖNIGSBURG 2.0, Hochstr. 13, 41749 Viersen  <-  TOBIS 4294: Programmkino Königsburg 2.0 e.V., Hochstr. 13, 41749 Viersen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5245 AND [FFANr] = 3826;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5249 CINEO, Alte Mühlenstraße 6, 26169 Friesoythe  <-  FILMAGENTIN 8091: CINEO, Alte Mühlenstraße 6, 26169 Friesoythe (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5249 AND [FFANr] = 4630;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5252 Cinepalast, Kinoweg 10, 94209 Regen  <-  SHARC 621: Cinepalast Regen, Kinoweg 10, Regen (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5252 AND [FFANr] = 2623;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5255 Neues Lichtspielhaus, Clara-Zetkin-Straße 194, 14547 Beelitz  <-  FILMAGENTIN 8126: Neues Lichtspielhaus, Clara-Zetkin-Str. 194, 14547 Beelitz (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5255 AND [FFANr] = 4686;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5256 Regina Kino St. Ingbert, Rickertstr. 12, 66386 Sankt Ingbert  <-  TOBIS 4286: Regina Kino St. Ingbert, Rickertstraße 12, 66386 Sankt Ingbert (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5256 AND [FFANr] = 2745;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5262 Kommunales Kino für Sommeruni des Frankreichzentru, Urachstr. 40, 79102 Freiburg  <-  TOBIS 1783: Kommunales Kino, Urachstrasse 40, 79102 Freiburg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5262 AND [FFANr] = 2089;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5263 Freiluftkino Neue Zukunft, Alt-Stralau 68, 10245 Berlin  <-  openair 1003236: Freiluftkino Neue Zukunft, Alt-Stralau 68, 10245 Berlin (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5263 AND [FFANr] = 1003236;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5264 Gerniale Kino Open Air, Pfarrkirchener Straße 12, 84307 Eggenfelden  <-  SHARC 3228: Gerniale Kino Open Air 2026, Pfarrkirchener Straße 12, Eggenfelden (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5264 AND [FFANr] = 9226;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5266 Filmtheater Edenkoben, Weinstr. 66, 67480 Edenkoben  <-  FILMAGENTIN 8159: Filmtheater Edenkoben e. V., Weinstr. 66, 67480 Edenkoben (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5266 AND [FFANr] = 4723;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5274 Freilichtkino im Tuffner Hof, Am Walkgraben 13, 09119 Chemnitz  <-  openair 1002036: Freilichtkino im Tuffner Hof, Am Walkgraben 13, 09119 Chemnitz (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5274 AND [FFANr] = 1002036;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5280 Open Air Lindau, Eichwaldstr. 16-20, 88131 Lindau  <-  openair 1000374: Open Air Lindau, Eichwaldstraße 16-20, 88131 Lindau (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5280 AND [FFANr] = 1000374;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5290 Kino Center Kehl, Hauptstr. 57, 77694 Kehl  <-  SHARC 233: KC - Kino Center Kehl, Hauptstraße 57, Kehl am Rhein (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5290 AND [FFANr] = 2136;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5292 Filmstudio, Rathausplatz 2, 85521 Ottobrunn  <-  SHARC 1324: Kino-Center Ottobrunn & Filmstudio im Ferrari-Haus, Ottostraße 72, Ottobrunn (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5292 AND [FFANr] = 2604;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5296 Sommerkino am Aufseesianum, Aufseßstr. 2, 96047 Bamberg  <-  openair 1002105: SOMMERKINO IM AUFSEESIANUM, Aufseßstraße 2, 96049 Bamberg (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5296 AND [FFANr] = 1002105;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5299 Brothaus Open Air Kino, Kapellenberg, 91593 Burgbernheim  <-  openair 1000052: Brothaus Open Air Kino Kapellenberg Burgbernheim, Kapellenberg, 91593 Burgbernheim (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5299 AND [FFANr] = 1000052;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5300 Open Air Kinonächte in der Zimmerei, Rudolzhofen, 97215 Uffenheim  <-  openair 1000310: Open Air Kinonächte in der Zimmerei Steinmetz, Rudolzhofen, 97215 Uffenheim (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5300 AND [FFANr] = 1000310;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5301 Open Air Kino am Sportplatz, Sportplatz, 74575 Schrozberg  <-  openair 1000283: Open Air Kino am Sportplatz, Sportplatz, 74575 Schrozberg (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5301 AND [FFANr] = 1000283;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5306 Filmnächte auf dem Museumsdach der Bundeskunsthall, Helmut-Kohl-Allee 4, 53113 Bonn  <-  openair 1001179: Filmnächte auf dem Museumsdach der Bundeskunsthalle, Helmut-Kohl-Allee 4, 53113 Bonn (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5306 AND [FFANr] = 1001179;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5309 FK Filmhaus Köln GmbH, Maybachstr. 111, 50670 Köln  <-  FILMAGENTIN 7996: Filmhaus Kino Köln, Maybachstraße 111, 50670 Köln (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5309 AND [FFANr] = 1590;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5318 Carl´s Kino im Schloss, Claus-Graf-Stauffenberg Str. 15, 88471 Laupheim  <-  FILMAGENTIN 8155: Carl's Kino im Schloss, 88471 Laupheim (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5318 AND [FFANr] = 4398;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5357 Freilichtmuseum Amerang, Hopfgarten 2, 83123 Amerang  <-  openair 1001424: Open-Air-Kino im Freilichtmuseum Amerang, Hopfgarten 2, 83123 Amerang (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5357 AND [FFANr] = 1001424;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5366 MovieCenterMoers, Haagstr. 60, 47441 Moers  <-  FILMAGENTIN 8240: Moviecenter, Haagstraße 60, 47441 Moers (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5366 AND [FFANr] = 1636;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5367 Kino Seeblick, Am Gondelteich, 99361 Weißensee  <-  FILMAGENTIN 8243: SEEBLICK - Kino Weißensee, Weinberg 1, 99631 Weißensee (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5367 AND [FFANr] = 4771;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5370 Kulturbühne Versmold, Schulstr. 14, 33775 Versmold  <-  FILMAGENTIN 8207: Kulturbühne Versmold, Schulstraße 14, 33775 Versmold (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5370 AND [FFANr] = 4763;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5372 Kino im Kleinod, 98693 Ilmenau  <-  FILMAGENTIN 8081: Kleinod, Karl-Zink-Str. 6, 98693 Ilmenau (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5372 AND [FFANr] = 4651;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5374 Open Air Kino, Rosendahlerstr. 18, 58285 Gevelsberg  <-  TOBIS 3417: Filmriss Kino, Rosendahlerstr. 18, 58285 Gevelsberg (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5374 AND [FFANr] = 3771;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5379 Grünes Sommer Open Air, Heidelberger Str. 34, 69256 Mauer  <-  openair 1001622: Grünes Sommer Open Air, Heidelberger Str. 34, 69256 Mauer (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5379 AND [FFANr] = 1001622;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5380 ARTrium Schönhagen Sommerkino, Schönhagener Dorfstr. 22a, 16866 Gumtow  <-  openair 1003164: ARTrium Schönhagen Sommerkino, Schönhagener Dorfstr. 22a, 16866 Gumtow (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5380 AND [FFANr] = 1003164;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5387 Filmnächte im Schlossgarten, Am Stadtgraben 11, 56626 Andernach  <-  openair 1003184: Filmnächte im Schlossgarten, Am Stadtgraben 11, 56626 Andernach (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5387 AND [FFANr] = 1003184;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5389 Koblenzer Uferkino, Schartwiesenweg, 56070 Koblenz  <-  TOBIS 4326: Koblenzer Uferkino, Schartwiesenweg, 56070 Koblenz (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5389 AND [FFANr] = 3205;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5394 Open Air Kino und Vino, Dorfplatz hinter der Kirche, 34466 Wolfhagen  <-  openair 1001073: Open Air Kino und Vino, Dorfplatz hinter der Kirche, 34466 Wolfhagen Istha (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5394 AND [FFANr] = 1001073;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5397 Steinheimer Open Air Kino, Klosterparkplatz, 71711 Steinheim  <-  openair 1001530: Steinheimer Open Air Kino, Klosterparkplatz, 71711 Steinheim an der Murr (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5397 AND [FFANr] = 1001530;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5398 Kornwestheimer Open Air, Am oberen Klingbrunnen, 70806 Kornwestheim  <-  openair 1000179: Kornwestheimer Open Air Kino, Am oberen Klingenbrunnen, 70806 Kornwestheim (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5398 AND [FFANr] = 1000179;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5406 Open-Air-Kino im Kennedypark, Kennedypark, 52066 Aachen  <-  openair 1000344: Open-Air-Kino im Kennedypark, Kennedypark, 52066 Aachen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5406 AND [FFANr] = 1000344;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5409 Filmnächte Elsterwerda, Furtbrückwiese 1, 04910 Elsterwerda  <-  openair 1003356: Filmnächte Elsterwerda, Furtbrückwiese 1, 04910 Elsterwerda (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5409 AND [FFANr] = 1003356;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5410 Open-Air-Kino im Kurpark, Kurpark, 63619 Bad Orb  <-  openair 1001459: Open-Air-Kino im Kurpark, Kurpark, 63619 Bad Orb (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5410 AND [FFANr] = 1001459;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5411 Open-Air-Kino Hochheim, Hummelpark, 65239 Hochheim  <-  openair 1002839: Open-Air-Kino Hochheim, Hummelpark, 65239 Hochheim am Main (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5411 AND [FFANr] = 1002839;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5412 Open Air Kino Saulgau, Schutzenstr. 28/1, 88348 Bad Saulgau  <-  openair 1001763: Open Air Kino Saulgau, Schützenstraße 28/1, 88348 Bad Saulgau (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5412 AND [FFANr] = 1001763;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5415 Freiluftkino am Kurpark, Schlossplatz 2, 79410 Badenweiler  <-  openair 1002107: Freiluftkino am Kurpark, Schlossplatz 2, 79410 Badenweiler (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5415 AND [FFANr] = 1002107;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5416 Open Air Sankt Vincenzstift, Vincenzstr. 60, 65385 Rüdesheim am Rhein  <-  openair 1001333: Open Air Sankt Vincenzstift, Vincenzstraße 60, 65385 Rüdesheim am Rhein (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5416 AND [FFANr] = 1001333;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5424 Open Air im Barockhafen, Weserstr. 19, 34385 Bad Karlshafen  <-  openair 1002093: Open-Air-Kino im Barockhafen, Weserstraße 19, 34385 Bad Karlshafen (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5424 AND [FFANr] = 1002093;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5439 Murnau Filmtheater für Exground, Murnaustr 6, 65189 Wiesbaden  <-  TOBIS 3705: Murnau Filmtheater, Murnaustr. 6, 65189 Wiesbaden (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5439 AND [FFANr] = 4038;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5452 Arkaden Lichtspiele, Wilhelm-Leuschner-Str. 20, 67547 Worms  <-  SHARC 929: Arkaden Worms ehemals Kinowelt, Wilhelm-Leuschner-Straße 20, Worms (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5452 AND [FFANr] = 2020;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5459 Kommunales Kino Kirchheim, May-Eyth-Straße 1, 73230 Kirchheim  <-  TOBIS 1114: koki - Kommunales Kino Kirchheim unter Teck, Max-Eyth-Str. 1, 73230 Kirchheim/Teck (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5459 AND [FFANr] = 4915;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5461 Freiluftkino Zülpich, Andreas-Broicher-Platz 1, 53909 Zülpich  <-  openair 1003196: Freiluftkino Zülpich, Andreas-Broicher-Platz 1, 53909 Zülpich (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5461 AND [FFANr] = 1003196;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5471 Odeon Kino Center Merzig, Trierer Str. 30, 66663 Merzig  <-  TOBIS 1205: Odeon-Kinocenter, Trierer Str. 30, 66663 Merzig (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5471 AND [FFANr] = 2724;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5475 Theater am Wall, Wilhelmsplatz 9, 48231 Warendorf  <-  TOBIS 3357: Theater am Wall, Wilhelmsplatz 9, 48231 Warendorf (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5475 AND [FFANr] = 3365;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5482 Universum City Kinos Karlsruhe, Kaiserstr. 152-154, 76133 Karlsruhe  <-  SHARC 61: Universum-City, Kaiserstraße 152-154, Karlsruhe (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5482 AND [FFANr] = 2130;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5489 Freiluftkino im Freizeitpark Langenfeld, Zum Stadion 93, 40764 Langenfeld  <-  openair 1000372: Freiluftkino im Freizeitpark Langenfeld, Zum Stadion 93, 40764 Langenfeld (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5489 AND [FFANr] = 1000372;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5503 Forsthoflichtspiele, Forsthofstr. 3a, 66687 Wadrill  <-  TOBIS 4363: Forsthoflichtspiele, Forsthofstraße 3a, 66687 Wadern (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5503 AND [FFANr] = 4889;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5504 Kinderkino im Kino Toni, 13086 Berlin  <-  SHARC 1991: Kino Toni, Antonplatz 1, Berlin (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5504 AND [FFANr] = 2832;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5512 Lux am Dom - Lichtspielhaus Wetzlar, Brodschirm 1, 35578 Wetzlar  <-  TOBIS 4366: Lux am Dom – Lichtspielhaus Wetzlar, Brodschirm 1, 35578 Wetzlar (auto)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5512 AND [FFANr] = 4918;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+-- 5523 Gröbenlichtspiele, Puchheimer Strasse 2, 82194 Gröbenzell  <-  SHARC 41: Gröben Lichtspiele, Puchheimer Straße 2, Gröbenzell (accepted in the review)
+UPDATE [dbo].[Theater] SET [FFANr] = 0 WHERE [TheaterID] = 5523 AND [FFANr] = 2446;
+IF @@ROWCOUNT = 1 SET @reset = @reset + 1 ELSE SET @skipped = @skipped + 1;
+
+SELECT @reset AS reset, @skipped AS skipped, 370 AS expected;
+COMMIT TRANSACTION;
