@@ -188,3 +188,41 @@ An invalid or stale submission rolls back the batch. Identical retries return
 the same IDs. Future exports skip assessed fingerprints. Changed evidence
 returns to the queue and old assessments remain available for audit. No
 recommendation changes a cinema link or FFA number.
+
+## Local AI review tools
+
+The directory review server is a separate MCP stdio process. Run it on the
+directory host using Python 3.10+ and SQLite 3.38+. In an approved MCP client,
+configure the following command and arguments with absolute paths and the
+actual reviewing model name.
+
+```json
+{
+  "mcpServers": {
+    "matchduck-review": {
+      "command": "python3",
+      "args": [
+        "-B",
+        "/srv/projects/matchduck/crates/sync-server/review_mcp.py",
+        "/absolute/path/to/directory.sqlite",
+        "--model", "reviewing-model-name"
+      ]
+    }
+  }
+}
+```
+
+The client starts the process. It needs write access to the existing SQLite
+directory for recommendations. Only use a client authorized to see customer
+records. The process opens no network listener. An external model may receive
+the evidence returned to its client.
+
+1. Check `directory_review_progress` and request `directory_review_groups`
+   with a limit of five. The queue includes the three priority categories.
+2. Use `directory_group_details` for one group. Compare other records using
+   `directory_find_candidates` with a name fragment, postal code or FFA.
+3. Submit the recommendation fields described above to `directory_assess_group`.
+   Use only row IDs from the original group. Changed evidence requires a fresh
+   assessment. Repeat the queue request to resume remaining work.
+
+These tools cannot approve a recommendation, edit a link or change an FFA.
