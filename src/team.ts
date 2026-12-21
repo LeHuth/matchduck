@@ -20,15 +20,20 @@ interface Pending extends Change {
   eventId: string;
   revision: number;
 }
-type Poll = { hasMore: boolean; directoryRevision: number; online: number; events: TeamEvent[]; cursor: number; error?: string };
+type Reference = { uuid: string; theater: string; name: string; address: string; source: string; ffa: number };
+type ReferenceHint = Pick<Reference, "theater" | "name" | "ffa">;
+type Poll = { referenceHints?: ReferenceHint[]; references?: Reference[]; hasMore: boolean; directoryRevision: number; online: number; events: TeamEvent[]; cursor: number; error?: string };
 type Reply = { event?: TeamEvent; error?: string; conflict?: boolean };
 export const team = reactive({
   active: false, connected: false, busy: false, online: 0,
   name: "", address: "", error: "", blocked: "", storageError: "",
+  referenceHints: [] as ReferenceHint[],
+  references: [] as Reference[],
   pending: [] as Pending[],
 });
 const latest = shallowReactive(new Map<string, TeamEvent>());
 let storageKey = "";
+let referenceRevision: number | undefined;
 let directoryRevision: number | undefined;
 let cursor = 0;
 let customer = "";
@@ -36,13 +41,14 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 const key = (t: Target) => JSON.stringify([t.customer.toLowerCase(), t.theaterId]);
 
 export function selectTeamCustomer(value: string | null) {
+  if (customer !== (value ?? "")) { team.references = []; team.referenceHints = []; referenceRevision = undefined; }
   customer = value ?? "";
 }
 
 export function suggestions(current: string | null, theaterId?: string) {
   if (!current || !team.active) return [];
   return [...latest.values()].flatMap(event =>
-    event.action === "accept" && event.customer.toLowerCase() !== current.toLowerCase()
+    event.action === "accept" && event.ffa != null && event.customer.toLowerCase() !== current.toLowerCase()
       ? (event.targets ?? []).filter(t => t.customer.toLowerCase() === current.toLowerCase()
           && (!theaterId || t.theaterId === theaterId)).map(t => ({ target: t.theaterId, event }))
       : []
@@ -95,8 +101,9 @@ async function cycle() {
   team.busy = true;
   try {
     for (;;) {
+      const requested = customer;
       const data = await invoke<Poll>("team_request", {
-        command: { type: "poll", name: team.name, customer, after: cursor },
+        command: { type: "poll", name: team.name, customer, after: cursor, references: true, knownRevision: referenceRevision },
       });
       if (data.error) throw Error(data.error);
       if (directoryRevision !== undefined && directoryRevision !== data.directoryRevision) {
@@ -106,6 +113,7 @@ async function cycle() {
         continue;
       }
       directoryRevision = data.directoryRevision;
+      if (requested === customer && data.references) { team.references = data.references; team.referenceHints = data.referenceHints ?? []; referenceRevision = data.directoryRevision; }
       for (const event of data.events) remember(event);
       cursor = data.cursor;
       team.online = data.online;
@@ -154,10 +162,28 @@ export async function connectTeam(name: string, address: string, code: string) {
 export async function disconnectTeam() {
   if (team.busy) return;
   clearTimeout(timer);
+  team.references = []; team.referenceHints = [];
   team.active = false;
   team.connected = false;
   latest.clear();
   cursor = 0;
+  referenceRevision = undefined;
   directoryRevision = undefined;
   await invoke("team_disconnect");
+}
+
+export async function chooseReference(option: Reference) {
+  if (team.busy || !team.connected || !team.references.includes(option)) return;
+  team.busy = true;
+  try {
+    const reply = await invoke<Reply>("team_request", {
+      command: { type: "reference", name: team.name, customer, source: option.uuid,
+        revision: directoryRevision, ffa: option.ffa },
+    });
+    if (reply.error) throw Error(reply.error);
+    team.references = []; team.referenceHints = [];
+    latest.clear();
+  } finally {
+    team.busy = false;
+  }
 }

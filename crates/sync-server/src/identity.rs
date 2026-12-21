@@ -39,13 +39,13 @@ fn merge(db: &Connection, source: &Link, target: &Link) -> Result<Value> {
         return Err("Choose two different cinemas".into());
     }
     let incompatible: bool = db.query_row(
-        "SELECT count(DISTINCT ffa)>1 OR count(customer)>count(DISTINCT customer)
+        "SELECT count(customer)>count(DISTINCT customer)
          FROM records WHERE group_id IN (?,?)",
         [source.group, target.group],
         |row| row.get(0),
     )?;
     if incompatible {
-        return Err("Resolve conflicting FFA numbers or duplicate customer records first".into());
+        return Err("Resolve duplicate customer records first".into());
     }
     let moved = db
         .prepare("SELECT rowid FROM records WHERE group_id=? ORDER BY rowid")?
@@ -64,8 +64,8 @@ fn merge(db: &Connection, source: &Link, target: &Link) -> Result<Value> {
         [&source.uuid],
     )?;
     db.execute(
-        "UPDATE cinemas SET manual=1,reference_ffa=coalesce(reference_ffa,?) WHERE uuid=?",
-        params![source.reference, target.uuid],
+        "UPDATE cinemas SET manual=1,reference_ffa=(SELECT approved FROM reference_state WHERE group_id=?) WHERE uuid=?",
+        params![target.group, target.uuid],
     )?;
     Ok(
         json!({"before":[source.snapshot(),target.snapshot()],"source":source.uuid,"target":target.uuid,"rows":moved,"created":[]}),
@@ -128,22 +128,11 @@ fn separate(db: &Connection, source: &Link, rows: &Value, split: bool) -> Result
         return Err("Leave at least one record on the original cinema".into());
     }
     if moved_reference {
-        let remains: bool = db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM records WHERE group_id=? AND customer IS NULL)",
-            [source.group],
-            |row| row.get(0),
-        )?;
-        if remains {
-            return Err("Keep records for the same reference number together".into());
-        }
         db.execute(
             "UPDATE cinemas SET reference_ffa=NULL WHERE uuid=?",
             [&source.uuid],
         )?;
-        db.execute(
-            "UPDATE cinemas SET reference_ffa=? WHERE uuid=?",
-            params![source.reference, target],
-        )?;
+        db.execute("UPDATE cinemas SET reference_ffa=(SELECT approved FROM reference_state JOIN match_groups USING(group_id) WHERE cinema_uuid=uuid) WHERE uuid IN (?,?)",params![source.uuid,target])?;
     }
     db.execute("UPDATE cinemas SET manual=1 WHERE uuid=?", [&source.uuid])?;
     Ok(
@@ -176,14 +165,14 @@ fn establish(db: &Connection, rows: &Value) -> Result<Value> {
         }
     }
     let (invalid, reference): (bool, Option<i64>) = db.query_row(
-        "SELECT count(DISTINCT ffa)>1 OR count(customer)>count(DISTINCT customer),
-        max(CASE WHEN customer IS NULL AND status IN ('single','confirmed') THEN ffa END)
-        FROM records WHERE group_id=?",
+        "SELECT count(customer)>count(DISTINCT customer),
+        (SELECT approved FROM reference_state WHERE group_id=?1)
+        FROM records WHERE group_id=?1",
         [group],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     if invalid {
-        return Err("Resolve conflicting numbers or duplicate customers first".into());
+        return Err("Resolve duplicate customers first".into());
     }
     db.execute(
         "UPDATE cinemas SET reference_ffa=? WHERE uuid=?",
@@ -207,7 +196,7 @@ fn undo(db: &Connection) -> Result<Value> {
                 skip += 1;
                 continue;
             }
-            "establish" | "merge" | "split" | "unlink" => {}
+            "regroup" | "reference" | "establish" | "merge" | "split" | "unlink" => {}
             _ => break,
         }
         if skip > 0 {
@@ -216,6 +205,17 @@ fn undo(db: &Connection) -> Result<Value> {
         }
         let revision: i64 = row.get(0)?;
         let data: Value = serde_json::from_str(&row.get::<_, String>(2)?)?;
+        if action == "regroup" {
+            super::regroup::undo(db, &data)?;
+            return Ok(json!({"undone":revision}));
+        }
+        if action == "reference" {
+            db.execute(
+                "DELETE FROM reference_choices WHERE uuid=?",
+                [data["source"].as_str()],
+            )?;
+            return Ok(json!({"undone":revision}));
+        }
         let group = data["original"]
             .as_i64()
             .or_else(|| data["before"][0]["group"].as_i64())
@@ -291,6 +291,25 @@ pub(super) fn apply(db: &mut Connection, request: &Value) -> Result<Value> {
     } else {
         let source = Link::read(&tx, &request["source"])?;
         match action {
+            "reference" => {
+                let ffa = request["ffa"].as_i64().ok_or("Select a reference number")?;
+                if !matches!(ffa,1000..=9999|1000000..=9999999) {
+                    return Err("Invalid reference number".into());
+                }
+                let n=tx.execute("INSERT INTO reference_choices(uuid,evidence,ffa)
+                    SELECT ?1,e.signature,?2 FROM reference_evidence e JOIN reference_state s USING(group_id)
+                    WHERE e.group_id=?3 AND s.approved IS NULL
+                    AND EXISTS(SELECT 1 FROM records WHERE customer IS NULL AND group_id=?3 AND ffa=?2)
+                    AND NOT EXISTS(SELECT 1 FROM records WHERE customer IS NULL AND group_id<>?3 AND ffa=?2)
+                    ON CONFLICT(uuid) DO UPDATE SET evidence=excluded.evidence,ffa=excluded.ffa",
+                    params![source.uuid,ffa,source.group])?;
+                if n != 1 {
+                    return Err(
+                        "Choose an unresolved reference number unique to this cinema".into(),
+                    );
+                }
+                json!({"source":source.uuid,"ffa":ffa,"actor":request["name"]})
+            }
             "merge" => merge(&tx, &source, &Link::read(&tx, &request["target"])?)?,
             "split" | "unlink" => separate(&tx, &source, &request["rows"], action == "split")?,
             _ => return Err("Unknown correction".into()),
@@ -313,6 +332,7 @@ mod tests {
         db.execute_batch("PRAGMA foreign_keys=ON;")?;
         db.execute_batch(include_str!("schema.sql"))?;
         db.execute_batch(include_str!("migration.sql"))?;
+        db.execute_batch(include_str!("reference.sql"))?;
         db.execute_batch("INSERT INTO cinemas(uuid,reference_ffa) VALUES ('a',1234),('b',NULL);
         INSERT INTO match_groups VALUES (1,'linked','a'),(2,'linked','b'),(3,'unlinked',NULL);
         INSERT INTO records VALUES (1,NULL,NULL,1234,'reference','single','{}'),(1,'X','1',1234,'customer','hasNumber','{}'),(2,'Y','1',NULL,'','none','{}'),(3,'Z','1',NULL,'','none','{}');")?;
@@ -370,7 +390,10 @@ mod tests {
         for rows in [json!([2, 2]), json!([2, 3]), json!([2, 1]), json!([])] {
             assert!(apply(&mut db, &json!({"action":"split","source":"a","rows":rows})).is_err());
         }
-        db.execute("UPDATE records SET ffa=4567 WHERE customer='Y'", [])?;
+        db.execute(
+            "UPDATE records SET customer='X',theater_id='2' WHERE customer='Y'",
+            [],
+        )?;
         assert!(
             apply(
                 &mut db,

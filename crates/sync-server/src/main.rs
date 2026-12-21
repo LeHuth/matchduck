@@ -2,6 +2,7 @@
 mod admin;
 mod identity;
 mod incremental;
+mod regroup;
 mod team;
 use address_match::{Place, PlaceKey, Verdict, compare};
 use matchduck_core::Session;
@@ -67,7 +68,7 @@ impl Record {
     }
     fn blocked(&self) -> bool {
         self.details["import_review"] == true
-            || matches!(self.status.as_str(), "disputed" | "differs" | "closed")
+            || matches!(self.status.as_str(), "disputed" | "closed")
             || self.origin == "assistant"
             || matches!(
                 self.details["decision"].as_str(),
@@ -198,6 +199,7 @@ fn import(reference: &Path, files: Vec<PathBuf>) -> Result<(Vec<Record>, Vec<Val
 }
 
 const USAGE:&str="Usage: matchduck-sync [update] DATABASE REFERENCE.matchduck CUSTOMER.matchduck ... [DECISIONS.json ...]
+       matchduck-sync regroup DATABASE
        matchduck-sync admin DATABASE [PORT]
        matchduck-sync serve DATABASE IP:PORT [ADMIN_PORT]";
 
@@ -212,9 +214,15 @@ fn existing(path: &Path) -> Result<(fs::File, Connection)> {
         0 => {
             let tx = db.transaction()?;
             tx.execute_batch(include_str!("migration.sql"))?;
+            tx.execute_batch(include_str!("reference.sql"))?;
             tx.commit()?;
         }
-        1 => {}
+        1 => {
+            let tx = db.transaction()?;
+            tx.execute_batch(include_str!("reference.sql"))?;
+            tx.commit()?;
+        }
+        2 => {}
         _ => return Err("unknown directory schema version".into()),
     }
     Ok((file, db))
@@ -253,6 +261,14 @@ fn main() -> Result<()> {
         let (_guard, mut db) = existing(&path)?;
         return admin::serve(&mut db, port, &path, bind);
     }
+    if first == Path::new("regroup") {
+        let path = args.next().ok_or(USAGE)?;
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let (_guard, mut db) = existing(&path)?;
+        return regroup::run(&mut db);
+    }
     let update = first == Path::new("update");
     let output = if update {
         args.next().ok_or(USAGE)?
@@ -286,23 +302,27 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-// Compare equal numbers even across different cities. Address blocks also find
-// unnumbered cinemas and cases where the same venue has incompatible numbers.
+// Number equality alone cannot establish even a candidate pair. In particular
+// a bad customer number must not join two otherwise unrelated components.
 fn groups(rows: &[Record]) -> Vec<(Vec<usize>, &'static str)> {
     let mut blocks: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     let mut edges = vec![BTreeSet::new(); rows.len()];
     for (i, r) in rows.iter().enumerate() {
         let mut candidates = BTreeSet::new();
-        let numbers = r.ffa.map(|n| format!("ffa:{n}"));
-        for k in numbers.into_iter().chain(r.key.blocks()) {
+        for k in r.key.blocks() {
             let bucket = blocks.entry(k).or_default();
             candidates.extend(bucket.iter().copied());
             bucket.push(i);
         }
         for j in candidates {
             let other = &rows[j];
-            if (r.ffa.is_some() && r.ffa == other.ffa)
-                || compare(&r.key, &other.key).verdict == Verdict::Same
+            let verdict = compare(&r.key, &other.key).verdict;
+            // Keep plausible moves and renames available for review. These weak
+            // pairs never pass the all-pairs check for automatic linking.
+            if verdict == Verdict::Same
+                || (matches!(verdict, Verdict::SameName | Verdict::SameAddress)
+                    && r.ffa.is_some()
+                    && r.ffa == other.ffa)
             {
                 edges[i].insert(j);
                 edges[j].insert(i);
@@ -328,29 +348,84 @@ fn groups(rows: &[Record]) -> Vec<(Vec<usize>, &'static str)> {
         let members: Vec<_> = group.iter().map(|&j| &rows[j]).collect();
         result.push((group, classify(&members)));
     }
+    // Distinct venues can carry the same reference number. Never allocate
+    // that number to either UUID automatically (cinemas.reference_ffa is unique).
+    let mut owners = BTreeMap::new();
+    let mut disputed = BTreeSet::new();
+    for (group, (indices, _)) in result.iter().enumerate() {
+        for &i in indices {
+            if rows[i].customer.is_none()
+                && let Some(n) = rows[i].ffa
+                && let Some(previous) = owners.insert(n, group)
+                && previous != group
+            {
+                disputed.extend([previous, group]);
+            }
+        }
+    }
+    for group in disputed {
+        result[group].1 = "shared reference number";
+    }
     result
 }
 
+fn exact_venue(a: &Record, b: &Record, street: f64) -> bool {
+    let name = |r: &Record| string(&r.details["name"]).trim().to_lowercase();
+    street == 1.0
+        && name(a) == name(b)
+        && a.details["postal_code"] == b.details["postal_code"]
+        && a.details["postal_code"]
+            .as_str()
+            .is_some_and(|p| !p.trim().is_empty())
+}
+
 fn classify(group: &[&Record]) -> &'static str {
-    let numbers: BTreeSet<_> = group.iter().filter_map(|r| r.ffa).collect();
+    let numbers: BTreeSet<_> = group
+        .iter()
+        .filter(|r| r.customer.is_none())
+        .filter_map(|r| r.ffa)
+        .collect();
     if numbers.len() > 1 {
         return "conflicting numbers";
     }
     if group.iter().any(|r| r.blocked()) {
         return "restricted evidence";
     }
+    // A cinema and its outdoor screenings can share a name and a building.
+    // Do not infer the reference number across indoor/outdoor formats.
+    if let Some(reference) = numbers.first()
+        && group
+            .iter()
+            .filter_map(|r| r.ffa)
+            .any(|n| (n >= 1_000_000) != (*reference >= 1_000_000))
+    {
+        return "inconsistent venue";
+    }
+    // A customer's differing number is a data-quality flag. Require stronger
+    // address evidence before resolving such a discrepancy without review.
+    let discrepancy = group.iter().any(|r| r.status == "differs")
+        || group
+            .iter()
+            .filter_map(|r| r.ffa)
+            .collect::<BTreeSet<_>>()
+            .len()
+            > 1;
     let mut customers = BTreeSet::new();
     for (i, r) in group.iter().enumerate() {
         if let Some(name) = &r.customer
-            && !customers.insert(name)
+            && !customers.insert(name.to_lowercase())
         {
             return "multiple records at one customer";
         }
         // Pairwise agreement prevents A~B and B~C from silently merging A and C.
-        if group[..i]
-            .iter()
-            .any(|other| compare(&r.key, &other.key).verdict != Verdict::Same)
-        {
+        if group[..i].iter().any(|other| {
+            let m = compare(&r.key, &other.key);
+            // The desktop scorer tolerates a different house number for
+            // near-identical names, halving the street score in that case.
+            m.verdict != Verdict::Same
+                || m.street <= 0.5
+                || (discrepancy && !exact_venue(r, other, m.street))
+        }) {
             return "inconsistent venue";
         }
     }
@@ -364,12 +439,17 @@ fn build(db: &mut Connection, rows: &[Record], reports: &[Value]) -> Result<()> 
     let tx = db.transaction()?;
     tx.execute_batch(include_str!("schema.sql"))?;
     tx.execute_batch(include_str!("migration.sql"))?;
+    tx.execute_batch(include_str!("reference.sql"))?;
     for report in reports {
         tx.execute("INSERT INTO imports VALUES (?)", [report.to_string()])?;
     }
     for (i, (indices, state)) in groups(rows).into_iter().enumerate() {
         let i = i64::try_from(i)?;
-        let number = indices.iter().find_map(|&j| rows[j].ffa);
+        let number = indices
+            .iter()
+            .map(|&j| &rows[j])
+            .find(|r| r.customer.is_none())
+            .and_then(|r| r.ffa);
         let id = (state == "linked").then(|| Uuid::new_v4().to_string());
         if let Some(uuid) = &id {
             let trusted = indices.iter().any(|&j| rows[j].customer.is_none());
@@ -439,15 +519,27 @@ mod tests {
         assert_eq!(groups(&rows), vec![(vec![0, 1], "linked")]);
     }
     #[test]
-    fn inconsistent_number_or_address_requires_review() {
+    fn customer_number_is_not_an_identity_key() {
         let a = venue("A", Some(4567));
         let b = venue("B", Some(4568));
-        assert_eq!(classify(&[&a, &b]), "conflicting numbers");
+        assert_eq!(classify(&[&a, &b]), "linked");
         let c = Record::new(
             json!({"customer":"C","number":4567,"name":"Atlas","street":"Wall 14","city":"Hamburg"}),
         );
-        assert_eq!(groups(&[a, c])[0].1, "inconsistent venue");
+        assert_eq!(
+            groups(&[a, c]),
+            vec![(vec![0], "unlinked"), (vec![1], "unlinked")]
+        );
     }
+    #[test]
+    fn same_name_with_different_house_numbers_needs_review() {
+        let a = venue("A", Some(1234));
+        let b = Record::new(
+            json!({"customer":"B","name":"Gloria","street":"Markt 88","city":"Berlin","postal_code":"10115","number":1234}),
+        );
+        assert_eq!(groups(&[a, b]), vec![(vec![0, 1], "inconsistent venue")]);
+    }
+
     #[test]
     fn no_duplicate_or_restricted_links() {
         let a = venue("A", None);
@@ -462,8 +554,8 @@ mod tests {
     #[test]
     fn suggestions_require_independent_evidence() -> Result<()> {
         for (origin, count) in [
-            ("customer", 1),
-            ("manual", 1),
+            ("customer", 0),
+            ("manual", 0),
             ("auto", 0),
             ("assistant", 0),
         ] {

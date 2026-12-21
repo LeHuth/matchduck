@@ -5,7 +5,22 @@ import json
 import sqlite3
 from pathlib import Path
 
-PRIORITIES = ("conflicting numbers", "inconsistent venue", "multiple records at one customer")
+PRIORITIES = ("conflicting numbers", "inconsistent venue", "multiple records at one customer",
+              "restricted evidence", "identity review", "shared reference number")
+PRIORITY_SQL = Path(__file__).with_name("src").joinpath("review_priority.sql").read_text()
+
+
+def potential_fills(db):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='reference_state'").fetchone():
+        return None  # Older pilot databases lack reference approval data.
+    return dict(db.execute(PRIORITY_SQL))
+
+
+def review_order(case, impact):
+    return (-impact.get(case["group"], 0), PRIORITIES.index(case["reason"]),
+            len(case["records"]), case["group"])
+
+
 FIELDS = (
     "source", "source_id", "name", "street", "postal_code", "city",
     "current_ffa", "proposed_ffa", "reason", "decision", "decision_number",
@@ -61,11 +76,14 @@ def pending_groups(db, categories):
             yield case
 
 
-def export(database, output, categories, batch_size):
+def export(database, output, categories, batch_size, *, priority_only=False):
     db = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)
     try:
-        cases = sorted(pending_groups(db, categories), key=lambda g: (
-            PRIORITIES.index(g["reason"]), len(g["records"]), g["group"]))
+        db.execute("BEGIN")
+        impact = potential_fills(db)
+        cases = [g for g in pending_groups(db, categories)
+                 if not priority_only or impact is None or g["group"] in impact]
+        cases.sort(key=lambda g: review_order(g, impact or {}))
     finally:
         db.close()
     output.mkdir(mode=0o700)
@@ -87,4 +105,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.batch_size < 1:
         parser.error("Batch size must be positive")
-    export(args.database, args.output, PRIORITIES if args.all_priorities else PRIORITIES[:1], args.batch_size)
+    export(args.database, args.output, PRIORITIES, args.batch_size, priority_only=not args.all_priorities)

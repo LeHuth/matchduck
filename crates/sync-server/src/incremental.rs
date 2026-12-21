@@ -2,7 +2,7 @@
 //! Group numbers are temporary. Only a cinema UUID survives between snapshots.
 use super::*;
 
-fn key(r: &Record) -> String {
+pub(super) fn key(r: &Record) -> String {
     match &r.customer {
         Some(c) => json!(["customer", c.to_lowercase(), r.id]),
         None if !string(&r.details["source_id"]).is_empty() => {
@@ -36,6 +36,7 @@ pub(super) fn update(db: &mut Connection, rows: &[Record], reports: &[Value]) ->
         .collect();
     let mut manual: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     let mut prior = BTreeMap::new();
+    let mut memberships: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut references = false;
     tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS record_history (
@@ -69,7 +70,11 @@ pub(super) fn update(db: &mut Connection, rows: &[Record], reports: &[Value]) ->
             if row.get::<_, bool>(3)? {
                 manual.entry(k.clone()).or_default().push(stable(&r));
             }
-            if uuid.is_some() {
+            if let Some(id) = &uuid {
+                memberships
+                    .entry(id.clone())
+                    .or_default()
+                    .push(stable(&r).to_string());
                 prior.insert(k.clone(), r);
             }
             archive.execute(params![
@@ -137,7 +142,9 @@ pub(super) fn update(db: &mut Connection, rows: &[Record], reports: &[Value]) ->
             if let Some(existing) = anchors.get(&key(r)) {
                 ids.extend(existing.iter().cloned());
             }
-            if let Some(id) = r.ffa.and_then(|n| numbers.get(&n)) {
+            if r.customer.is_none()
+                && let Some(id) = r.ffa.and_then(|n| numbers.get(&n))
+            {
                 ids.insert(id.clone());
             }
         }
@@ -157,6 +164,23 @@ pub(super) fn update(db: &mut Connection, rows: &[Record], reports: &[Value]) ->
     for (offset, ((indices, mut state), ids)) in plans.into_iter().zip(candidates).enumerate() {
         let gid = start + i64::try_from(offset)?;
         let mut uuid = None;
+        // Preserve existing IDs when tighter address rules would flag an
+        // otherwise identical snapshot. Any new/changed evidence must qualify.
+        if state == "inconsistent venue"
+            && ids.len() == 1
+            && let Some(previous) = memberships.get_mut(ids.first().unwrap())
+            && previous.len() == indices.len()
+        {
+            let mut current: Vec<_> = indices
+                .iter()
+                .map(|&i| stable(&incoming[i]).to_string())
+                .collect();
+            current.sort_unstable();
+            previous.sort_unstable();
+            if current == *previous {
+                state = "linked";
+            }
+        }
         if state == "linked" {
             let number = indices
                 .iter()
@@ -277,12 +301,19 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn disagreement_stays_unlinked() -> Result<()> {
+    fn changed_customer_number_preserves_identity() -> Result<()> {
         let (mut db, mut rows) = fixture()?;
+        let old = ids(&db)?;
         rows[1] = sample("B", 4321);
         update(&mut db, &rows, &[])?;
+        assert_eq!(ids(&db)?, old);
         assert_eq!(
             db.query_row("SELECT count(*) FROM directory", [], |r| r.get::<_, i64>(0))?,
+            2
+        );
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM suggestions", [], |r| r
+                .get::<_, i64>(0))?,
             0
         );
         Ok(())

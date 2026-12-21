@@ -11,7 +11,7 @@ SELECT s.display_id, s.ffa AS proposed_ffa,
        json_extract(a.evidence,'$.street') AS street,
        json_extract(a.evidence,'$.postal_code') AS postal_code,
        json_extract(a.evidence,'$.city') AS city,
-       b.customer AS source_customer, b.theater_id AS source_id,
+       json_extract(b.evidence,'$.source') AS reference_source, json_extract(b.evidence,'$.source_id') AS source_id,
        b.origin AS source_origin,
        json_extract(b.evidence,'$.name') AS source_name,
        json_extract(b.evidence,'$.street') AS source_street,
@@ -19,8 +19,8 @@ SELECT s.display_id, s.ffa AS proposed_ffa,
        json_extract(b.evidence,'$.city') AS source_city
 FROM suggestions s
 JOIN directory a ON a.customer=s.customer AND a.theater_id=s.theater_id
-JOIN directory b ON b.uuid=a.uuid AND b.customer<>a.customer AND b.ffa=s.ffa
-WHERE b.origin IN ('customer','manual')
+JOIN directory b ON b.uuid=a.uuid AND b.customer IS NULL AND b.ffa=s.ffa
+WHERE b.origin='reference'
 ORDER BY s.display_id,b.customer
 """
 

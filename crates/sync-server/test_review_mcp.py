@@ -8,6 +8,33 @@ from pathlib import Path
 
 
 class ReviewServerTest(unittest.TestCase):
+    def test_impact_priority_and_deferred_scope(self):
+        from review_mcp import call
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        root = Path(__file__).resolve().parent / "src"
+        for script in ("schema.sql", "migration.sql", "reference.sql"):
+            db.executescript((root / script).read_text())
+        db.executescript("""
+            INSERT INTO match_groups VALUES (1,'inconsistent venue',NULL),
+                (2,'restricted evidence',NULL),(3,'conflicting numbers',NULL);
+            INSERT INTO records VALUES
+                (1,NULL,NULL,1234,'reference','single','{}'),
+                (1,'A','1',1234,'customer','hasNumber','{}'),
+                (1,'B','1',NULL,'','review','{}'),
+                (2,NULL,NULL,2345,'reference','single','{}'),
+                (2,'B','2',NULL,'','review','{}'),
+                (2,'C','2',NULL,'','review','{}'),
+                (2,'D','2',NULL,'','review','{"decision":"reject"}'),
+                (3,'A','3',4567,'customer','hasNumber','{}'),
+                (3,'C','3',5678,'customer','hasNumber','{}');
+        """)
+        priority = call(db, "test", "directory_review_groups", {})
+        self.assertEqual([(g["group"], g["potentialFills"]) for g in priority], [(2, 2), (1, 1)])
+        self.assertEqual(len(call(db, "test", "directory_review_groups", {"scope": "all"})), 3)
+        counts = call(db, "test", "directory_review_progress", {})
+        self.assertEqual(counts["conflicting numbers"], {"pending": 0, "assessed": 0})
+
     def test_stdio_review(self):
         root = Path(__file__).resolve().parent
         with tempfile.TemporaryDirectory() as temp:

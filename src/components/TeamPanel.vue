@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { computed, ref } from "vue";
 import { isTauri } from "../api";
 import {
-  connectTeam, currentConflict, disconnectTeam, discardBlocked, suggestions, team,
+  chooseReference, connectTeam, currentConflict, disconnectTeam, discardBlocked, suggestions, team,
 } from "../team";
 
 const props = defineProps<{ customer: string | null }>();
@@ -13,6 +13,19 @@ const pairing = ref("");
 const servers = ref<string[]>([]);
 const error = ref("");
 const finding = ref(false);
+const conflicts = computed(() => {
+  const groups = new Map<string, typeof team.references>();
+  for (const row of team.references) {
+    if (!groups.has(row.uuid)) groups.set(row.uuid, []);
+    groups.get(row.uuid)!.push(row);
+  }
+  return [...groups.values()];
+});
+async function choose(row: typeof team.references[number]) {
+  error.value = "";
+  try { await chooseReference(row); }
+  catch (e) { error.value = String(e); }
+}
 const hints = computed(() => suggestions(props.customer));
 const conflict = computed(currentConflict);
 async function discover() {
@@ -46,6 +59,8 @@ async function disconnect() {
         {{ !team.active ? "Off" : team.connected ? team.online + " online" : "Offline · retrying" }}
         <template v-if="team.active && team.pending.length"> · {{ team.pending.length }} pending</template>
         <template v-if="team.active && team.blocked"> · Review required</template>
+        <template v-if="conflicts.length"> · {{ conflicts.length }} reference conflicts</template>
+        <template v-if="team.referenceHints.length"> · {{ team.referenceHints.length }} reference suggestions</template>
         <template v-if="hints.length"> · {{ hints.length }} team suggestions</template>
       </span>
     </summary>
@@ -73,6 +88,23 @@ async function disconnect() {
         <p>Discarding queued changes leaves your local Fill untouched. Review the theater before deciding again.</p>
         <button class="pill" :disabled="team.busy" @click="discardBlocked">Discard pending changes for this theater</button>
       </div>
+      <section v-if="conflicts.length">
+        <h3>Reference conflicts</h3>
+        <p>Choose the reference for the whole team. This changes shared suggestions and leaves customer files untouched. Leave uncertain cases open.</p>
+        <details v-for="group in conflicts" :key="group[0].uuid">
+          <summary>#{{ group[0].theater }} · {{ group[0].name }}</summary>
+          <p v-for="(row, index) in group" :key="index">
+            {{ row.source }} · {{ row.name }} · {{ row.address }}
+            <button class="pill" :disabled="team.busy || !team.connected" @click="choose(row)">Use FFA {{ row.ffa }} for team</button>
+          </p>
+        </details>
+      </section>
+      <details v-if="team.referenceHints.length">
+        <summary>Reference suggestions for {{ customer }}</summary>
+        <p v-for="hint in team.referenceHints" :key="hint.theater">
+          #{{ hint.theater }} · {{ hint.name }} · FFA {{ hint.ffa }}
+        </p>
+      </details>
       <p v-if="hints.length">Check these suggestions in Fill before accepting them.</p>
       <ul v-if="hints.length">
         <li v-for="hint in hints" :key="hint.event.id + ':' + hint.target">

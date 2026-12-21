@@ -23,17 +23,23 @@ The optional CSV export uses Python 3 and SQLite with JSON support.
   reference version warnings before using results.
 - `records` holds each source record with its evidence. Original customer numbers,
   manual fills, assistant fills and automatic results have separate origins.
-- `match_groups` groups records connected by equal FFA or a same-venue match
-  from address-match. A group can contain several venues through indirect
-  matches. A conflict count measures groups requiring investigation.
+- `match_groups` collects venue matches using name and address. A shared
+  number alone cannot join records. A shared number with a matching name
+  or address in the same locality can retain a possible move or rename
+  for review. Every automatic link must pass the pairwise checks.
+- Different reference numbers in one group produce **conflicting numbers**.
+  One reference number in multiple groups produces **shared reference number**.
+  A customer discrepancy is flagged separately. It requires matching names,
+  postcodes and normalized streets to link automatically. A four-digit number
+  alongside a seven-digit reference (or vice versa) requires review.
 - Automatic links in `directory` require pairwise venue agreement and at most
   one row per customer. Restricted evidence such as a changed decision result,
   closed theater, rejection, unconfirmed assistant fill or disputed reference
   holds the entire group for review. A lone customer record stays unlinked.
   Only reference-backed identities receive a reference FFA.
 - `shared_cinemas` lists UUIDs linked to multiple customers.
-- `suggestions` lists missing numbers supported by another customer's existing
-  number or manual result. These are review candidates only. Check the original
+- `suggestions` lists missing numbers supported by a single trusted reference
+  number or an explicit team choice between reference records. These are review candidates only. Check the original
   customer's eligibility rules before accepting any number in Matchduck.
 
 To inspect conflicting evidence in SQLite, run
@@ -60,17 +66,50 @@ Open [local administration](http://127.0.0.1:8788/). This is a single-user
 tool on a trusted workstation. Local processes can access it without a password.
 Keep it on loopback. Stop the process with Ctrl+C before refreshing data.
 
-- In **Review**, select records in one group and choose **Create identity**.
+- **Identity review** ranks groups by potential cross-customer fills. The
+  estimate requires an approved reference number, another customer, and an
+  eligible missing number without an existing assignment in that customer.
+  It cannot predict how many records will still match after a split.
+  **Deferred** keeps all remaining unresolved groups searchable, including
+  singletons. Search Directory for `customer ffa discrepancy` to find flags.
+- **AI recommendations** shows the latest stored recommendation for each group
+  that still has unassigned records: clusters, confidence, reason and conflicts.
+  Each cluster starts with its records selected. Untick duplicate customers, then
+  choose **Create identity**. Records that left the group since the assessment are
+  greyed out. A recommendation disappears once none of its records are unassigned.
+- In either review tab, select records in one group and choose **Create identity**.
   Each selected record must belong to a different customer or be a reference
-  row. Check the addresses and numbers first.
+  row. Match names and addresses. Customer numbers are context only.
+- **FFA conflicts** shows disputed references for linked cinemas. In Fill → Team sync,
+  any paired reviewer working on a linked customer can choose a reference for the team.
+  A number linked to another cinema stays blocked. Check the identity split first.
+  The selection affects shared suggestions only. Refresh the dashboard to see the
+  reviewer in Activity and undo the latest selection if necessary.
 - In **Directory**, split selected records into a new identity, unlink customer
   records, or compare and merge two identities. A merge keeps the target UUID.
-  Conflicting numbers and duplicate customers block a merge.
+  Duplicate customers block a merge. Different numbers can share a cinema identity.
 - **Activity** shows the last 100 operations. Undo the latest correction before
   the next import. History uses record row IDs, so avoid external SQLite edits
   and VACUUM between changes and undo.
 - **Suggestions** are for review in Matchduck. No action on this page changes
   customer packages, decision files or desktop Fill results.
+
+## Re-evaluate existing groups
+
+With the server stopped, back up the directory and pairing file together.
+Test on a private copy first. Run from the workspace root.
+
+```sh
+cargo run -p matchduck-sync -- regroup pilot.sqlite
+```
+
+This single transaction rechecks unresolved matcher groups in place. It
+preserves record IDs, assigned identities, manual unlinks, the team journal
+and customer decisions. It can split old groups and establish new identities.
+Historical identity anchors stay reserved for review. Assessments whose
+evidence or group changed require fresh review. The operation has one
+**Activity** entry. Use **Undo last change** to reverse the whole batch
+before another edit or import. New display IDs are retired on undo.
 
 ## Refresh an existing database
 
@@ -172,9 +211,9 @@ Run this from the workspace root with a new private output directory.
 python3 crates/sync-server/review_groups.py pilot.sqlite review-batches --batch-size 5
 ```
 
-The exporter reads a snapshot and writes one JSON line per unresolved group,
-starting with the smallest conflicting-number groups. Use `--all-priorities`
-to include inconsistent venues and duplicate customer records. Each fingerprint
+The exporter reads a snapshot and writes one JSON line per pending priority
+group, ranked by potential cross-customer fills. Use `--all-priorities` to
+include deferred groups in the matcher review categories. Each fingerprint
 identifies the exact evidence and row IDs in the export. Recheck it against a
 fresh export before acting on a recommendation. Files contain customer data
 and notes. Use only approved reviewers. The command sends nothing externally.
@@ -242,7 +281,10 @@ records. The process opens no network listener. An external model may receive
 the evidence returned to its client.
 
 1. Check `directory_review_progress` and request `directory_review_groups`
-   with a limit of five. The queue includes the three priority categories.
+   with a limit of five. Both tools default to groups with potential
+   cross-customer fills. Pass `"scope": "all"` for all matcher review
+   categories, including deferred cases. The queue omits unchanged groups
+   already assessed. Confidence never applies an identity automatically.
 2. Use `directory_group_details` for one group. Compare other records using
    `directory_find_candidates` with a name fragment, postal code or FFA.
 3. Submit the recommendation fields described above to `directory_assess_group`.

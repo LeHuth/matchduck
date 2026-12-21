@@ -7,7 +7,7 @@ import { confirmFill, openFillFocus, closeFillFocus, state } from "../../src/sto
 import type { FillCustomer, FillRow } from "../../src/types";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  connectTeam, disconnectTeam, discardBlocked, queueDecision, suggestions, team,
+  chooseReference, selectTeamCustomer, connectTeam, disconnectTeam, discardBlocked, queueDecision, suggestions, team,
 } from "../../src/team";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -105,6 +105,65 @@ test.each(["accept", "reject"] as const)("confirming an AI %s sends one team dec
     await vi.advanceTimersByTimeAsync(2000);
     expect(call).toHaveBeenLastCalledWith("team_request", { command });
     expect(team.pending).toHaveLength(0);
+  } finally {
+    focus.unmount();
+    closeFillFocus();
+    reference.mockRestore();
+    save.mockRestore();
+  }
+});
+
+test("shared references use the directory revision and clear on customer switch", async () => {
+  selectTeamCustomer("B");
+  const option = { uuid: "one", theater: "43", source: "Ref", ffa: 2831, name: "Gloria", address: "Berlin" };
+  call.mockReset().mockResolvedValueOnce("cert").mockResolvedValueOnce({ ...data, references: [option] });
+  await connectTeam("Lars", "office", "code");
+  call.mockResolvedValueOnce({ revision: 2 });
+  await chooseReference(team.references[0]);
+  expect(call).toHaveBeenLastCalledWith("team_request", { command: {
+    type: "reference", name: "Lars", customer: "B", source: "one", revision: 1, ffa: 2831,
+  } });
+  const next = { ...data, directoryRevision: 2, references: [], referenceHints: [option] };
+  call.mockResolvedValueOnce(next).mockResolvedValueOnce(next);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(team.referenceHints[0].ffa).toBe(2831);
+  selectTeamCustomer(null);
+  expect(team.referenceHints).toEqual([]);
+});
+
+test.each(["click", "key", "conflict", "AI"])("Focus handles team offers via %s", async (mode) => {
+  await connectTeam("Lars", "office", "code");
+  const row = {
+    theaterId: "43", name: "Gloria", candidates: [], referenceHolders: [], status: "review",
+    reason: null, currentFfa: null, proposedFfa: null, numberInUse: false, numberHolders: [],
+    street: "", city: "", postalCode: "", assessment: null,
+    decision: mode === "AI" ? { kind: "suggest", ffaNr: 5432, by: "assistant", confirmed: false, note: null, at: null } : null,
+  } as FillRow;
+  state.fill.selected = "B";
+  state.fill.rows = { review: [row] };
+  openFillFocus();
+  const reference = vi.spyOn(api, "referenceOverview").mockResolvedValue(state.reference);
+  const save = vi.spyOn(api, "focusDecision").mockResolvedValue({
+    customer: { customer: "B" } as FillCustomer,
+    row: { ...row, decision: { kind: "accept", ffaNr: 4567, by: "person", confirmed: true, note: null, at: null } },
+  });
+  const focus = mount(FillFocus);
+  try {
+    expect(focus.get(".team-offer").text()).toContain("Anna for A");
+    if (mode === "conflict") {
+      call.mockResolvedValueOnce({ ...data, events: [{ ...event, customer: "C", id: 2, ffa: 5678 }] });
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(focus.findAll(".team-offer button")).toHaveLength(2);
+      expect(focus.find(".team-offer kbd").exists()).toBe(false);
+    }
+    if (mode === "click") await focus.get(".team-offer button").trigger("click");
+    else document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "y", bubbles: true }));
+    await flushPromises();
+    if (mode === "conflict") expect(save).not.toHaveBeenCalled();
+    else {
+      expect(save).toHaveBeenCalledWith("B", "43", { kind: "accept", ffaNr: mode === "AI" ? 5432 : 4567 });
+      expect(team.pending).toHaveLength(1);
+    }
   } finally {
     focus.unmount();
     closeFillFocus();

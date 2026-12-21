@@ -99,10 +99,9 @@ function toggleMiss(miss: DetailNearMiss) {
         <h3>Theater</h3>
         <p>
           <span class="strong">{{ statuses[data.row.status] }}</span>
-          <template v-if="data.row.currentFfa !== null">, FFA {{ data.row.currentFfa }}</template>
           <template v-if="data.row.proposedFfa !== null">, proposed {{ data.row.proposedFfa }}</template>
         </p>
-        <p v-if="data.row.reason" class="muted">{{ data.row.reason }}</p>
+        <p v-if="data.row.reason && data.row.currentFfa === null && data.row.status !== 'differs'" class="muted">{{ data.row.reason }}</p>
         <p v-if="data.row.decision">
           <span class="tag">{{ by(data.row.decision) }}</span> {{ decisionText(data.row) }}
           <span v-if="data.row.decision.note" class="muted">{{ data.row.decision.note }}</span>
@@ -111,7 +110,7 @@ function toggleMiss(miss: DetailNearMiss) {
           <span class="tag">{{ by(data.row.assessment) }}</span> Assessment: {{ data.row.assessment.verdict }}
           <span v-if="data.row.assessment.note" class="muted">{{ data.row.assessment.note }}</span>
         </p>
-        <FillSourceRows :rows="data.theater" />
+
       </section>
 
       <section>
@@ -133,7 +132,7 @@ function toggleMiss(miss: DetailNearMiss) {
 
       <section v-if="data.numbers.length">
         <h3>Who else has the number</h3>
-        <div v-for="number in data.numbers" :key="`${data.theaterId}|${number.ffaNr}`" class="block">
+        <div v-for="number in data.numbers.filter(n => data?.row.candidates.some(c => c.ffaNr === n.ffaNr))" :key="`${data.theaterId}|${number.ffaNr}`" class="block">
           <p class="block-head">
             <span class="mono strong">FFA {{ number.ffaNr }}</span>
             <span :class="{ warn: number.status === 'disputed' }">{{ number.status ?? "no longer in the reference" }}</span>
@@ -197,7 +196,7 @@ function toggleMiss(miss: DetailNearMiss) {
                 <td>{{ other.name || "no name" }} <span class="mono muted">ID {{ other.theaterId }}</span></td>
                 <td>{{ address(other) }}</td>
                 <td class="number mono">
-                  {{ other.currentFfa ?? "" }}<span v-if="other.currentFfa === null && other.getsFfa !== null" class="muted">
+                  <span v-if="other.currentFfa === null && other.getsFfa !== null" class="muted">
                     → {{ other.getsFfa }}</span>
                 </td>
                 <td>{{ statuses[other.status] }}</td>

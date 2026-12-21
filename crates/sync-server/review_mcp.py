@@ -6,12 +6,14 @@ import sys
 from pathlib import Path
 
 from assessments import save
-from review_groups import PRIORITIES, canonical, groups, pending_groups
+from review_groups import PRIORITIES, canonical, groups, pending_groups, potential_fills, review_order
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 INT = {"type": "integer"}
 TEXT = {"type": "string"}
 IDS = {"type": "array", "items": INT}
+SCOPE = {"type": "string", "enum": ["priority", "all"], "default": "priority",
+         "description": "Priority covers potential cross-customer fills. All includes deferred groups."}
 LIMIT = {"type": "integer", "minimum": 1, "maximum": 20, "default": 5}
 
 
@@ -23,10 +25,10 @@ def tool(name, description, fields, required=()):
 
 
 TOOLS = [
-    tool("directory_review_progress", "Count pending and assessed groups by priority.", {}),
-    tool("directory_review_groups", "List pending groups, smallest first within each priority. "
+    tool("directory_review_progress", "Count pending and assessed groups by category.", {"scope": SCOPE}),
+    tool("directory_review_groups", "List pending groups by potential cross-customer fills, highest first. "
          "Repeat after saving to get the next batch.", {
-             "category": {"type": "string", "enum": list(PRIORITIES)}, "limit": LIMIT}),
+             "scope": SCOPE, "category": {"type": "string", "enum": list(PRIORITIES)}, "limit": LIMIT}),
     tool("directory_group_details", "Get one group's evidence and current fingerprint.",
          {"group": INT}, ["group"]),
     tool("directory_find_candidates", "Search records by exact FFA or postal code and/or "
@@ -95,16 +97,23 @@ def call(db, model, name, args):
                 raise ValueError("Group no longer available for review")
             return case
         categories = [args["category"]] if "category" in args else PRIORITIES
-        pending = list(pending_groups(db, categories))
+        db.execute("BEGIN")
+        impact = potential_fills(db)
+        priority = impact is not None and args.get("scope", "priority") == "priority"
+        pending = [c for c in pending_groups(db, categories) if not priority or c["group"] in impact]
         if name == "directory_review_progress":
-            counts = dict(db.execute("SELECT state,count(*) FROM match_groups WHERE cinema_uuid IS NULL GROUP BY state"))
+            counts = {}
+            for group, state in db.execute("SELECT group_id,state FROM match_groups WHERE cinema_uuid IS NULL"):
+                if not priority or group in impact:
+                    counts[state] = counts.get(state, 0) + 1
             result = {}
             for category in categories:
                 n = sum(c["reason"] == category for c in pending)
                 result[category] = {"pending": n, "assessed": counts.get(category, 0) - n}
             return result
-        pending.sort(key=lambda c: (PRIORITIES.index(c["reason"]), len(c["records"]), c["group"]))
-        return [{"group": c["group"], "reason": c["reason"], "rows": len(c["records"])}
+        pending.sort(key=lambda c: review_order(c, impact or {}))
+        return [{"group": c["group"], "reason": c["reason"], "rows": len(c["records"]),
+                 "potentialFills": (impact or {}).get(c["group"], 0)}
                 for c in pending[:limit]]
 
 

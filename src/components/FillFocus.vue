@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { suggestions } from "../team";
+import { suggestions, team } from "../team";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { ArrowLeft, ArrowRight, Bot, Check, Copy, Info, Undo2, X } from "lucide-vue-next";
+import { ArrowLeft, ArrowRight, Bot, Check, Copy, Info, Undo2, Users, X } from "lucide-vue-next";
 import FillDetailsDialog from "./FillDetailsDialog.vue";
 import FillNumberField from "./FillNumberField.vue";
 import ReferenceIssueDialog from "./ReferenceIssueDialog.vue";
@@ -224,9 +224,27 @@ function decide(decision: FillDecision) {
   void act(() => focusDecision(theater.theaterId, decision), text, true);
 }
 
-/** Y: takes the AI's decision, accepting the number it suggests or confirming what it decided. */
-function takeAssistantDecision() {
-  if (suggested.value !== null && decidable.value) accept(suggested.value);
+const teamOffers = computed(() => {
+  const offers = new Map<number, string[]>();
+  if (row.value) {
+    for (const { event } of suggestions(state.fill.selected, row.value.theaterId)) {
+      if (event.ffa === null) continue;
+      const sources = offers.get(event.ffa) ?? [];
+      sources.push(`${event.actor} for ${event.customer}`);
+      offers.set(event.ffa, sources);
+    }
+  }
+  return Array.from(offers, ([ffa, sources]) => ({ ffa, sources: sources.join(", ") }));
+});
+
+// Preserve the AI shortcut and never choose between conflicting team numbers.
+const teamShortcut = computed(() =>
+  decidable.value && !assistantOpen.value && teamOffers.value.length === 1 ? teamOffers.value[0].ffa : null
+);
+
+function takeSuggestion() {
+  if (teamShortcut.value !== null) accept(teamShortcut.value);
+  else if (suggested.value !== null && decidable.value) accept(suggested.value);
   else confirm();
 }
 
@@ -360,7 +378,7 @@ const keyLegend = computed(() => {
     { key: candidates > 1 ? `1–${Math.min(candidates, 9)}` : "1", action: "accept", available: decidable.value && candidates > 0 },
     { key: "F", action: "type number", available: decidable.value },
     { key: "N", action: "no number", available: decidable.value },
-    { key: "Y", action: suggested.value !== null ? "accept AI" : "confirm", available: confirmable.value || (suggested.value !== null && decidable.value) },
+    { key: "Y", action: teamShortcut.value !== null ? "accept team" : suggested.value !== null ? "accept AI" : "confirm", available: teamShortcut.value !== null || confirmable.value || suggestionAcceptable.value },
     { key: "S", action: "copy name", available: shown },
     { key: "C", action: "copy ID", available: shown },
     { key: "D", action: "details", available: shown },
@@ -393,7 +411,7 @@ function onKey(event: KeyboardEvent) {
   else if (key === "n") noNumber();
   else if (key === "f") numberField.value?.focus();
   else if (key === "s") copyNameAndTown();
-  else if (key === "y") takeAssistantDecision();
+  else if (key === "y" && !event.repeat) takeSuggestion();
   else if (key === "d") void openFillDetails(row.value.theaterId);
   else if (key === "c") copyForClaude();
   else return;
@@ -459,8 +477,8 @@ onBeforeUnmount(() => {
 
         <article v-else :key="row.theaterId" class="card theater">
           <section class="issue-banner">
-            <p v-for="hint in suggestions(state.fill.selected, row.theaterId)" :key="hint.event.id">
-              {{ hint.event.actor }} accepted FFA {{ hint.event.ffa }} for {{ hint.event.customer }}. Verify before using.
+            <p v-for="hint in team.referenceHints.filter(h => h.theater === row?.theaterId)" :key="hint.theater">
+              Shared reference · FFA {{ hint.ffa }}
             </p>
             <span class="issue-title">{{ issue?.title ?? "Needs a person" }}</span>
             <p>{{ issue?.hint ?? row.reason ?? "The run found no number it is sure of." }}</p>
@@ -489,7 +507,6 @@ onBeforeUnmount(() => {
               <div class="target-ffa">
                 <span class="muted">FFA</span>
                 <span class="mono" :class="{ issue: targetIssue('ffa') }">
-                  <span class="muted">{{ row.currentFfa ?? "empty" }}</span> →
                   <Transition name="swap" mode="out-in">
                     <span :key="outcome.text" class="outcome" :class="outcome.kind">{{ outcome.text }}</span>
                   </Transition>
@@ -556,7 +573,7 @@ onBeforeUnmount(() => {
                     <span class="side-source">{{ state.fill.selected }}</span>
                     <span class="mono muted">ID {{ holder.theaterId }}</span>
                     <span class="spacer" />
-                    <span class="mono side-ffa">{{ holder.currentFfa ?? holder.getsFfa }}</span>
+                    <span class="mono side-ffa">{{ holder.currentFfa === null ? holder.getsFfa : "" }}</span>
                   </div>
                   <div>{{ holder.name || "no name" }}</div>
                   <div class="muted">{{ holder.street }}, {{ town(holder.postalCode, holder.city) }}</div>
@@ -578,6 +595,18 @@ onBeforeUnmount(() => {
               </ul>
             </section>
           </Transition>
+
+          <section v-for="offer in teamOffers" :key="offer.ffa" class="decision team-offer">
+            <div class="decision-head">
+              <Users :size="16" class="decision-icon" />
+              <span class="strong">Team suggests FFA {{ offer.ffa }}</span>
+              <span class="spacer" />
+              <button v-if="decidable" class="pill active" :disabled="busy" @click="accept(offer.ffa)">
+                <Check :size="13" /> Accept {{ offer.ffa }} <kbd v-if="teamShortcut === offer.ffa">Y</kbd>
+              </button>
+            </div>
+            <span class="muted">Accepted by {{ offer.sources }}</span>
+          </section>
 
           <section
             v-if="row.decision"

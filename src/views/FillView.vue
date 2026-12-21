@@ -81,12 +81,9 @@ const tabs: { status: FillStatus; label: string; count: keyof FillCounts; note: 
   },
   {
     status: "differs",
-    label: "Differ",
+    label: "Reference check",
     count: "differs",
-    note:
-      "The customer's number disagrees with the reference, or isn't a number. Highlighted fields differ from the " +
-      "customer's record. Say whose number looks right; matchduck never changes it, the customer's database has to. " +
-      "The list is also in the view matchduck_fill_conflicts and in the conflicts file of the export.",
+    note: "These customer records are protected. Review shared reference conflicts in Team sync.",
   },
   {
     status: "none",
@@ -134,7 +131,7 @@ const rows = computed(() => fill.rows[fill.tab] ?? null);
 const cutOff = computed(() => (rows.value?.length ?? 0) >= ROW_LIMIT);
 
 function matches(row: FillRow, needle: string): boolean {
-  const numbers = [row.currentFfa, row.proposedFfa, row.decision && row.decision.kind !== "reject" ? row.decision.ffaNr : null];
+  const numbers = [row.proposedFfa, row.decision && row.decision.kind !== "reject" ? row.decision.ffaNr : null];
   return (
     [row.name, row.city].some((value) => value.toLowerCase().includes(needle)) ||
     [...numbers, ...row.candidates.map((candidate) => candidate.ffaNr)].some((number) => number !== null && String(number).includes(needle))
@@ -424,7 +421,7 @@ onBeforeUnmount(() => {
                   have set {{ customer.check.correct.toLocaleString() }} to the number they have and
                   <span :class="{ warn: customer.check.wrong }">{{ customer.check.wrong.toLocaleString() }} to another number</span>,
                   and left {{ customer.check.undecided.toLocaleString() }} to the review or without a match.
-                  <button v-if="customer.check.wrong" class="link" @click="(close(), showDiffers())">See them under Differ.</button>
+                  <button v-if="customer.check.wrong" class="link" @click="(close(), showDiffers())">See them under Reference check.</button>
                 </dd>
                 <dd v-else>No theater has a number yet, so the matcher can't be checked on this customer.</dd>
               </template>
@@ -580,7 +577,7 @@ onBeforeUnmount(() => {
               <tr>
                 <th>Theater</th>
                 <th>Address</th>
-                <th v-if="fill.tab !== 'none'" class="number">FFA</th>
+                <th v-if="fill.tab === 'auto'" class="number">FFA</th>
                 <th v-if="fill.tab === 'auto'">From</th>
                 <th v-if="fill.tab === 'closed'">Why</th>
                 <th v-if="fill.tab === 'auto' || fill.tab === 'none'" />
@@ -601,8 +598,6 @@ onBeforeUnmount(() => {
                 <td v-if="fill.tab === 'auto'" class="number mono ffa" :class="{ rejected: row.decision?.kind === 'reject' }">
                   {{ row.proposedFfa }}
                 </td>
-                <td v-else-if="fill.tab === 'closed'" class="number mono ffa">{{ row.currentFfa ?? "" }}</td>
-                <td v-else-if="fill.tab !== 'none'" class="number mono ffa">{{ row.currentFfa ?? "not a number" }}</td>
                 <td v-if="fill.tab === 'auto'" class="muted from">
                   <template v-if="origin(row)">
                     {{ origin(row).source }} <span class="mono">{{ origin(row).id }}</span>: {{ origin(row).name }},

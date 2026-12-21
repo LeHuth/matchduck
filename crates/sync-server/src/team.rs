@@ -62,14 +62,14 @@ impl Team {
 
     pub fn dashboard(&mut self, after: i64) -> Result<Value> {
         self.expire();
-        let mut response = self.history(after)?;
+        let mut response = self.history(after, true)?;
         response["clients"] =
             Value::Array(self.clients.values().map(|p| p.value.clone()).collect());
         response["enabled"] = json!(self.enabled);
         Ok(response)
     }
 
-    fn history(&self, after: i64) -> Result<Value> {
+    fn history(&self, after: i64, dashboard: bool) -> Result<Value> {
         if after < 0 {
             return Err("Invalid cursor".into());
         }
@@ -93,7 +93,14 @@ impl Team {
                 let mut event: Value = serde_json::from_str(&row.get::<_, String>(1)?)?;
                 event["id"] = json!(cursor);
                 // After a split or unlink, never suggest an old decision to the wrong venue.
-                event["targets"] = targets(&tx, &event)?;
+                if dashboard {
+                    // Show recorded numbers even when they are ineligible for sharing.
+                    let mut projected = event.clone();
+                    project_event(&tx, &mut projected)?;
+                    event["targets"] = projected["targets"].take();
+                } else {
+                    project_event(&tx, &mut event)?;
+                }
                 events.push(event);
             }
         }
@@ -116,7 +123,7 @@ impl Team {
             self.clients.remove(&id);
             return Ok(json!({}));
         }
-        if !matches!(kind, "poll" | "decide") {
+        if !matches!(kind, "poll" | "decide" | "reference") {
             return Err("Unknown team request".into());
         }
         self.expire();
@@ -135,8 +142,41 @@ impl Team {
         client.value["name"] = json!(name);
         client.value["customer"] = json!(customer);
         client.value["lastSeen"] = json!(now);
+        if kind == "reference" {
+            let revision = command["revision"]
+                .as_i64()
+                .ok_or("Missing directory revision")?;
+            let uuid = field(command, "source")?;
+            let member:bool=self.db.query_row("SELECT EXISTS(SELECT 1 FROM records JOIN match_groups USING(group_id) WHERE cinema_uuid=? AND customer=?)",params![uuid,customer],|r|r.get(0))?;
+            if !member {
+                return Err("Cinema not linked to this customer".into());
+            }
+            return identity::apply(
+                &mut self.db,
+                &json!({"action":"reference","source":uuid,"ffa":command["ffa"],"name":name,"revision":revision}),
+            );
+        }
         if kind == "poll" {
-            let mut response = self.history(command["after"].as_i64().ok_or("Missing cursor")?)?;
+            let mut response =
+                self.history(command["after"].as_i64().ok_or("Missing cursor")?, false)?;
+            if command["references"] == true
+                && command["knownRevision"] != response["directoryRevision"]
+                && !customer.is_empty()
+            {
+                let raw:String=self.db.query_row("SELECT json_group_array(json_object(
+                    'uuid',g.cinema_uuid,'theater',a.theater_id,'name',b.evidence->>'name',
+                    'address',trim(coalesce(b.evidence->>'street','')||' '||coalesce(b.evidence->>'city','')),
+                    'source',b.evidence->>'source','ffa',b.ffa))
+                    FROM records a JOIN match_groups g USING(group_id) JOIN reference_state s USING(group_id)
+                    JOIN records b USING(group_id) WHERE a.customer=? AND g.cinema_uuid IS NOT NULL AND s.approved IS NULL
+                    AND b.customer IS NULL AND b.ffa IS NOT NULL",[customer],|r|r.get(0))?;
+                response["references"] = serde_json::from_str(&raw)?;
+                let hints:String=self.db.query_row("SELECT json_group_array(json_object(
+                    'theater',s.theater_id,'ffa',s.ffa,'name',r.evidence->>'name'))
+                    FROM suggestions s JOIN records r ON r.customer=s.customer AND r.theater_id=s.theater_id
+                    WHERE s.customer=?", [customer], |r|r.get(0))?;
+                response["referenceHints"] = serde_json::from_str(&hints)?;
+            }
             response["online"] = json!(self.clients.len());
             return Ok(response);
         }
@@ -174,7 +214,7 @@ impl Team {
                 return Err("Event ID already used by another decision".into());
             }
             saved["id"] = json!(id);
-            saved["targets"] = targets(&tx, &saved)?;
+            project_event(&tx, &mut saved)?;
             return Ok(json!({"event":saved}));
         }
         let (name,uuid,display,original,status):(String,Option<String>,Option<String>,Option<i64>,String)=tx.query_row(
@@ -198,7 +238,7 @@ impl Team {
         };
         if expected != revision {
             return Ok(
-                json!({"error":"A newer decision exists for this theater","conflict":true,"revision":revision,"ffa":previous}),
+                json!({"error":"A newer decision exists for this theater","conflict":true,"revision":revision}),
             );
         }
         let mut event = json!({"actor":actor,"customer":customer,"theaterId":theater,"action":action,"ffa":cmd["ffa"],
@@ -206,10 +246,27 @@ impl Team {
         tx.execute("INSERT INTO team_events(event_id,customer,theater_id,revision,payload) VALUES (?,?,?,?,?)",
            params![event_id,customer,theater,revision+1,event.to_string()])?;
         event["id"] = json!(tx.last_insert_rowid());
-        event["targets"] = targets(&tx, &event)?;
+        project_event(&tx, &mut event)?;
         tx.commit()?;
         Ok(json!({"event":event}))
     }
+}
+
+fn project_event(db: &Connection, event: &mut Value) -> Result<()> {
+    let approved:Option<i64>=db.prepare_cached("SELECT s.approved FROM match_groups g JOIN records r USING(group_id) JOIN reference_state s USING(group_id)
+      WHERE g.cinema_uuid=? AND r.customer=? AND r.theater_id=? AND s.group_id=(SELECT group_id FROM records WHERE customer=?2 AND theater_id=?3)")?
+      .query_row(params![event["uuid"].as_str(),event["customer"].as_str(),event["theaterId"].as_str()],|r|r.get(0)).optional()?.flatten();
+    for field in ["ffa", "previousFfa"] {
+        if event[field].as_i64() != approved {
+            event[field] = Value::Null;
+        }
+    }
+    event["targets"] = if event["ffa"].is_null() {
+        json!([])
+    } else {
+        targets(db, event)?
+    };
+    Ok(())
 }
 
 fn targets(db: &Connection, event: &Value) -> Result<Value> {
@@ -220,6 +277,8 @@ fn targets(db: &Connection, event: &Value) -> Result<Value> {
         "SELECT b.customer,b.theater_id FROM records a JOIN match_groups g USING(group_id)
          JOIN records b ON b.group_id=a.group_id
          WHERE g.cinema_uuid=? AND a.customer=? AND a.theater_id=? AND b.customer<>a.customer
+         AND b.ffa IS NULL AND b.status NOT IN ('closed','hasNumber','differs')
+         AND NOT EXISTS(SELECT 1 FROM records x WHERE x.customer=b.customer AND x.ffa=?4)
          ORDER BY b.customer",
     )?;
     let list = q
@@ -227,7 +286,8 @@ fn targets(db: &Connection, event: &Value) -> Result<Value> {
             params![
                 uuid,
                 event["customer"].as_str(),
-                event["theaterId"].as_str()
+                event["theaterId"].as_str(),
+                event["ffa"].as_i64()
             ],
             |r| Ok(json!({"customer":r.get::<_,String>(0)?,"theaterId":r.get::<_,String>(1)?})),
         )?
@@ -243,16 +303,60 @@ mod tests {
         let db = Connection::open(dir.0.join("test.sqlite"))?;
         db.execute_batch(include_str!("schema.sql"))?;
         db.execute_batch(include_str!("migration.sql"))?;
+        db.execute_batch(include_str!("reference.sql"))?;
         db.execute_batch(
             "INSERT INTO cinemas(uuid) VALUES ('one');
              INSERT INTO match_groups VALUES (1,'linked','one'),(2,'unlinked',NULL);
              INSERT INTO records VALUES (1,'A','12',4321,'auto','auto','{\"name\":\"Gloria\"}'),
-             (1,'B','43',NULL,'','none','{}'),(2,'C','12',NULL,'','none','{}');",
+             (1,NULL,NULL,1234,'reference','single','{}'),(1,'B','43',NULL,'','none','{}'),(2,'C','12',NULL,'','none','{}');",
         )?;
         Ok(dir)
     }
     fn save() -> Value {
         json!({"type":"decide","eventId":Uuid::new_v4().to_string(),"name":"Anna","customer":"A","theaterId":"12","action":"accept","ffa":1234,"revision":0})
+    }
+
+    #[test]
+    fn only_reference_choices_survive_review() -> Result<()> {
+        let dir = directory()?;
+        let mut team = Team::open(&dir.0.join("test.sqlite"), true)?;
+        team.db.execute(
+            "INSERT INTO records VALUES (1,NULL,NULL,2831,'reference','disputed','{}')",
+            [],
+        )?;
+        let poll = json!({"name":"A","customer":"B","type":"poll","after":0,"references":true});
+        let data = team.process("a".into(), &poll)?;
+        assert_eq!(data["references"].as_array().unwrap().len(), 2);
+        let saved = team.process("a".into(), &save())?;
+        assert!(saved["event"]["ffa"].is_null());
+        let history = team.dashboard(0)?;
+        assert_eq!(history["events"][0]["ffa"], 1234);
+        assert_eq!(history["events"][0]["targets"], json!([]));
+        assert!(team.process("a".into(), &poll)?["events"][0]["ffa"].is_null());
+        assert_eq!(saved["event"]["targets"], json!([]));
+        let mut choice = json!({"name":"A","customer":"B","source":"one","type":"reference","ffa":4321,"revision":0});
+        assert!(team.process("a".into(), &choice).is_err());
+        choice["ffa"] = json!(1234);
+        team.process("a".into(), &choice)?;
+        assert!(team.process("a".into(), &choice).is_err());
+        let resolved = team.process("a".into(), &poll)?;
+        assert_eq!(resolved["references"], json!([]));
+        assert_eq!(resolved["referenceHints"][0]["ffa"], 1234);
+        assert_eq!(resolved["events"][0]["ffa"], 1234);
+        assert_eq!(
+            team.db
+                .query_row("SELECT ffa FROM suggestions", [], |r| r.get::<_, i64>(0))?,
+            1234
+        );
+        identity::apply(&mut team.db, &json!({"action":"undo","revision":1}))?;
+        assert_eq!(
+            team.process("a".into(), &poll)?["references"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        Ok(())
     }
 
     #[test]
@@ -262,7 +366,7 @@ mod tests {
         let mut team = Team::open(&path, true)?;
         let cmd = save();
         let reply = team.handle("a".into(), cmd.clone());
-        assert_eq!(reply["event"]["previousFfa"], 4321, "{reply}");
+        assert_eq!(reply["event"]["previousFfa"], Value::Null, "{reply}");
         assert_eq!(
             reply["event"]["targets"],
             json!([{"customer":"B","theaterId":"43"}])
@@ -284,6 +388,7 @@ mod tests {
         let all = team.dashboard(0)?;
         assert_eq!(all["cursor"], 2);
         assert_eq!(all["events"][1]["action"], "clear");
+        assert_eq!(all["events"][1]["previousFfa"], 1234);
         assert_eq!(team.dashboard(1)?["events"].as_array().unwrap().len(), 1);
         team.db
             .execute("UPDATE records SET group_id=2 WHERE customer='B'", [])?;

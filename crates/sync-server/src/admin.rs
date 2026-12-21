@@ -15,29 +15,57 @@ fn revision(db: &Connection) -> Result<i64> {
 
 fn snapshot(db: &Connection) -> Result<String> {
     Ok(db.query_row(
-        r#"
+        concat!("WITH priority AS (", include_str!("review_priority.sql"), r#")
     SELECT json_object(
+        'priority',json((SELECT json_group_object(group_id,targets) FROM priority)),
+        'discrepancies',json((SELECT json_group_array(group_id) FROM (
+            SELECT group_id FROM records GROUP BY group_id
+            HAVING count(customer)>0 AND (max(status='differs') OR
+                (count(DISTINCT ffa)>1 AND count(CASE WHEN customer IS NOT NULL THEN ffa END)>0))
+        ))),
         'revision',(SELECT coalesce(max(id),0) FROM audit),
         'records',json((SELECT json_group_array(json_object(
             'rowid',r.rowid,'group_id',r.group_id,'state',g.state,'uuid',c.uuid,
             'display_id',CASE WHEN c.id IS NOT NULL THEN printf('MD-%06d',c.id) END,
-            'customer',r.customer,'theater_id',r.theater_id,'ffa',r.ffa,
+            'customer',r.customer,'theater_id',r.theater_id,'ffa',CASE WHEN r.customer IS NULL OR g.cinema_uuid IS NULL THEN r.ffa END,
             'origin',r.origin,'status',r.status,'name',r.evidence->>'name',
             'street',r.evidence->>'street','postal_code',r.evidence->>'postal_code',
             'city',r.evidence->>'city','source',r.evidence->>'source',
             'decision',r.evidence->>'decision','decided_by',r.evidence->>'decided_by',
-            'decided_at',r.evidence->>'decided_at','decision_number',r.evidence->>'decision_number',
+            'decided_at',r.evidence->>'decided_at',
             'note',r.evidence->>'note','confirmed',r.evidence->'confirmed'))
             FROM records r JOIN match_groups g USING(group_id)
             LEFT JOIN cinemas c ON g.cinema_uuid=c.uuid)),
+        'conflicts',json((SELECT json_group_array(group_id) FROM reference_state WHERE approved IS NULL)),
         'suggestions',json((SELECT json_group_array(json_object(
             'display_id',display_id,'customer',customer,'theater_id',theater_id,'ffa',ffa))
             FROM suggestions)),
-        'audit',json((SELECT json_group_array(json_object('id',id,'at',at,'action',action))
-            FROM (SELECT id,at,action FROM audit ORDER BY id DESC LIMIT 100)))
-    )"#,
+        'audit',json((SELECT json_group_array(json_object('id',id,'at',at,'action',action,'info',CASE WHEN action='regroup' THEN json_extract(details,'$.linked')||' new identities' WHEN action='reference' THEN json_extract(details,'$.actor')||' · FFA '||json_extract(details,'$.ffa')||' · '||json_extract(details,'$.source') END))
+            FROM (SELECT id,at,action,details FROM audit ORDER BY id DESC LIMIT 100)))
+    )"#),
         [],
         |r| r.get(0),
+    )?)
+}
+
+fn assessments(db: &Connection) -> Result<String> {
+    // assessments.py creates the table on first use, so older directories lack it.
+    let exists: bool = db.query_row(
+        "SELECT count(*)>0 FROM sqlite_master WHERE type='table' AND name='ai_assessments'",
+        [],
+        |row| row.get(0),
+    )?;
+    if !exists {
+        return Ok("[]".into());
+    }
+    Ok(db.query_row(
+        r#"SELECT json_group_array(json_object(
+            'id',id,'group_id',group_id,'created_at',created_at,'model',model,
+            'confidence',confidence,'evidence',json(evidence),'recommendation',json(recommendation)))
+        FROM ai_assessments a
+        WHERE id=(SELECT max(id) FROM ai_assessments b WHERE b.group_id=a.group_id)"#,
+        [],
+        |row| row.get(0),
     )?)
 }
 
@@ -77,7 +105,7 @@ fn handle(
     db: &mut Connection,
     mut req: Request,
     address: &str,
-    cache: &mut Option<String>,
+    cache: &mut Option<(i64, String)>,
     team: &Mutex<team::Team>,
 ) -> Result<()> {
     if header(&req, "Host") != Some(address)
@@ -101,11 +129,13 @@ fn handle(
             }
         }
         (&Method::Get, "/api/state") => {
-            if cache.is_none() {
-                *cache = Some(snapshot(db)?);
+            let current = revision(db)?;
+            if cache.as_ref().map(|c| c.0) != Some(current) {
+                *cache = Some((current, snapshot(db)?));
             }
-            send(req, 200, cache.as_deref().unwrap(), false)?;
+            send(req, 200, &cache.as_ref().unwrap().1, false)?;
         }
+        (&Method::Get, "/api/assessments") => send(req, 200, &assessments(db)?, false)?,
         (&Method::Post, "/api/action") => {
             if header(&req, "X-Matchduck") != Some("1") {
                 return Ok(error(req, 403, "Missing action header")?);
@@ -147,7 +177,7 @@ pub(super) fn serve(
     let address = format!("127.0.0.1:{port}");
     let server = Server::http(&address).map_err(|e| e.to_string())?;
     let team = Arc::new(Mutex::new(team::Team::open(path, bind.is_some())?));
-    let mut cache = Some(snapshot(db)?);
+    let mut cache = Some((revision(db)?, snapshot(db)?));
     if let Some(addr) = bind {
         let handler = Arc::clone(&team);
         let mut credentials = path.as_os_str().to_owned();
@@ -195,6 +225,37 @@ mod tests {
             assert_eq!(data["revision"], 0);
         }
         existing(&path)?;
+        Ok(())
+    }
+
+    #[test]
+    fn assessments_list_latest_recommendation_per_group() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        assert_eq!(assessments(&db)?, "[]");
+        db.execute_batch(
+            r#"CREATE TABLE ai_assessments(id INTEGER PRIMARY KEY,group_id INTEGER,fingerprint TEXT,
+                created_at TEXT,model TEXT,confidence TEXT,evidence TEXT,recommendation TEXT);
+            INSERT INTO ai_assessments VALUES
+                (1,7,'old','2026-12-21 10:00:00','m','low','{}','{"clusters":[[1,2]]}'),
+                (2,7,'new','2026-12-21 11:00:00','m','high','{}','{"clusters":[[1]]}'),
+                (3,8,'other','2026-12-21 11:00:00','m','medium','{"records":[]}','{}');"#,
+        )?;
+        let data: Value = serde_json::from_str(&assessments(&db)?)?;
+        let mut ids: Vec<i64> = data
+            .as_array()
+            .ok_or("Expected a list")?
+            .iter()
+            .filter_map(|assessment| assessment["id"].as_i64())
+            .collect();
+        ids.sort();
+        assert_eq!(ids, [2, 3]);
+        let latest = data
+            .as_array()
+            .ok_or("Expected a list")?
+            .iter()
+            .find(|assessment| assessment["group_id"] == 7)
+            .ok_or("Missing group 7")?;
+        assert_eq!(latest["recommendation"]["clusters"], json!([[1]]));
         Ok(())
     }
 }
