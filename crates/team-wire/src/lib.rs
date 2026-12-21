@@ -1,5 +1,6 @@
 //! Synchronous request/reply over a paired TLS WebSocket. DNS-SD only
-//! supplies addresses. Trust comes exclusively from the operator's code.
+//! supplies addresses. The office build pins the host certificate before sending a password.
+use aws_lc_rs::pbkdf2;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 use rustls::{
@@ -106,11 +107,43 @@ pub fn discover() -> Result<Vec<String>, String> {
     Ok(addresses)
 }
 
+struct Password {
+    salt: [u8; 16],
+    hash: [u8; 32],
+}
+
+impl Password {
+    fn parse(value: &Value) -> Result<Self, String> {
+        fn bytes<const N: usize>(v: &Value) -> Result<[u8; N], String> {
+            B64.decode(v.as_str().ok_or("Malformed password configuration")?)
+                .map_err(err)?
+                .try_into()
+                .map_err(|_| "Invalid password field size".to_owned())
+        }
+        Ok(Self {
+            salt: bytes(&value["salt"])?,
+            hash: bytes(&value["hash"])?,
+        })
+    }
+    fn matches(&self, password: &str) -> bool {
+        password.len() <= 512
+            && pbkdf2::verify(
+                pbkdf2::PBKDF2_HMAC_SHA256,
+                600_000.try_into().unwrap(),
+                &self.salt,
+                password.as_bytes(),
+                &self.hash,
+            )
+            .is_ok()
+    }
+}
+
 pub fn serve(bind: SocketAddr, path: &Path, handler: Handler) -> Result<(), String> {
     let (address, pairing) = start(bind, path, handler)?;
-    println!(
-        "Matchduck team listener {address}\nPrivate pairing code (share only with teammates): {pairing}"
-    );
+    println!("Matchduck team listener {address}");
+    if !pairing.is_empty() {
+        println!("Private pairing code (share only with teammates): {pairing}");
+    }
     Ok(())
 }
 fn start(bind: SocketAddr, path: &Path, handler: Handler) -> Result<(SocketAddr, String), String> {
@@ -121,7 +154,16 @@ fn start(bind: SocketAddr, path: &Path, handler: Handler) -> Result<(SocketAddr,
         return Err("Malformed team secret".into());
     }
     let cert = field("certificate")?;
-    let pairing = format!("md1.{cert}.{secret}");
+    let password = v
+        .get("password")
+        .map(Password::parse)
+        .transpose()?
+        .map(Arc::new);
+    let pairing = if password.is_some() {
+        String::new()
+    } else {
+        format!("md1.{cert}.{secret}")
+    };
     let cfg = ServerConfig::builder_with_provider(Arc::new(
         rustls::crypto::aws_lc_rs::default_provider(),
     ))
@@ -151,6 +193,7 @@ fn start(bind: SocketAddr, path: &Path, handler: Handler) -> Result<(SocketAddr,
                 if Arc::strong_count(&cfg) > 64 {
                     continue;
                 }
+                let password = password.clone();
                 let (cfg, handler, secret) = (cfg.clone(), handler.clone(), secret.clone());
                 let _ = thread::Builder::new()
                     .name("team-connection".into())
@@ -170,7 +213,18 @@ fn start(bind: SocketAddr, path: &Path, handler: Handler) -> Result<(SocketAddr,
                         let Ok(Message::Text(token)) = ws.read() else {
                             return;
                         };
-                        if token.as_str() != secret || ws.send(Message::text("paired")).is_err() {
+                        let ok = match password {
+                            Some(p) => token
+                                .strip_prefix("password:")
+                                .is_some_and(|s| p.matches(s)),
+                            None => token.as_str() == secret,
+                        };
+                        if !ok {
+                            thread::sleep(Duration::from_secs(1));
+                            let _ = ws.send(Message::text("denied"));
+                            return;
+                        }
+                        if ws.send(Message::text("paired")).is_err() {
                             return;
                         }
                         let id = Uuid::new_v4().to_string();
@@ -202,6 +256,22 @@ impl Client {
             .strip_prefix("md1.")
             .and_then(|s| s.split_once('.'))
             .ok_or("Invalid pairing code")?;
+        Self::authenticate(address, certificate, secret)
+    }
+    pub fn connect_password(
+        address: &str,
+        certificate: &str,
+        password: &str,
+    ) -> Result<Self, String> {
+        if certificate.is_empty() {
+            return Err("This build needs the office certificate or a pairing code".into());
+        }
+        if password.is_empty() || password.len() > 512 {
+            return Err("Invalid team password".into());
+        }
+        Self::authenticate(address, certificate, &format!("password:{password}"))
+    }
+    fn authenticate(address: &str, certificate: &str, secret: &str) -> Result<Self, String> {
         let cert = CertificateDer::from(B64.decode(certificate).map_err(err)?);
         let mut roots = RootCertStore::empty();
         roots.add(cert.clone()).map_err(err)?;
@@ -240,7 +310,7 @@ impl Client {
         ws.send(Message::text(secret.to_owned())).map_err(err)?;
         match ws.read() {
             Ok(Message::Text(s)) if s == "paired" => Ok(Self(ws)),
-            _ => Err("Server refused pairing".into()),
+            _ => Err("Check your team password or pairing code".into()),
         }
     }
     pub fn request(&mut self, command: &Value) -> Result<Value, String> {
@@ -258,6 +328,26 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn password_login_pins_the_server_and_disables_old_codes() -> Result<(), String> {
+        let path = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let mut credentials = credentials(&path)?;
+        let cert = credentials["certificate"].as_str().unwrap().to_owned();
+        let old = format!("md1.{cert}.{}", credentials["secret"].as_str().unwrap());
+        // Test vector generated by the host configuration helper with a fixed test salt.
+        credentials["password"] = json!({"salt":B64.encode([0u8;16]),"hash":"ZkaU0tszLUIZJlqxFof-_osDX6lAvVtJSbvI66S5EOU"});
+        fs::write(&path, credentials.to_string()).map_err(err)?;
+        let (addr, printed) = start("127.0.0.1:0".parse().unwrap(), &path, Arc::new(|_, v| v))?;
+        fs::remove_file(path).map_err(err)?;
+        assert!(printed.is_empty());
+        let address = addr.to_string();
+        assert!(Client::connect(&address, &old).is_err());
+        assert!(Client::connect_password(&address, &cert, "wrong password").is_err());
+        let mut client = Client::connect_password(&address, &cert, "test password 123")?;
+        assert_eq!(client.request(&json!({"type":"poll"}))?["type"], "poll");
+        Ok(())
+    }
+
     #[test]
     fn paired_clients() -> Result<(), String> {
         let path = std::env::temp_dir().join(Uuid::new_v4().to_string());

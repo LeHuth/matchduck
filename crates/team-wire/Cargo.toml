@@ -12,3 +12,4 @@ tungstenite = "0.28"
 mdns-sd = "0.17"
 rcgen = "0.14"
 base64 = "0.22"
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }

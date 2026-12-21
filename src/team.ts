@@ -136,11 +136,14 @@ export async function connectTeam(name: string, address: string, code: string) {
   if (team.active || team.busy) return;
   team.busy = true;
   try {
-    // Bind persisted edits to both the pairing credential and the reviewer.
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
+    // Keep legacy queues reachable. Password connections use the public certificate
+    // so no password digest goes to disk and password changes preserve pending edits.
+    const certificate = await invoke<string | null>("team_connect", { address, pairing: code });
+    const scope = code.startsWith("md1.") ? code : certificate;
+    if (!scope) throw Error("This desktop build needs the office certificate.");
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(scope));
     storageKey = "matchduck-team:" + Array.from(new Uint8Array(digest)).join("-") + ":" + name;
     const pending = JSON.parse(localStorage.getItem(storageKey) ?? "[]") as Pending[];
-    await invoke("team_connect", { address, pairing: code });
     Object.assign(team, { name, address, active: true, connected: true, pending, error: "", blocked: "" });
   } finally {
     team.busy = false;

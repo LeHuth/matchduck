@@ -86,6 +86,29 @@ customer or changed or removed manually corrected record stops the refresh.
 Manual memberships remain fixed. Newly matching records can require manual
 reconciliation. A failed refresh rolls back its record changes.
 
+## Office password setup
+
+Before building the office client, put **only** the public `certificate`
+field from the host's pairing JSON into `src-tauri/office-certificate.txt`
+as one base64url string. The file is ignored by Git. Supply it on the machine
+building each installer. Never distribute the private key or the pairing JSON.
+This pins clients to that server certificate even if the LAN address changes.
+A replacement certificate requires a new office build.
+
+With the password-capable server installed, flush pending code-based queues,
+then run the following on the host from the project root and restart the server.
+
+```sh
+python3 scripts/team-password.py /path/to/directory.sqlite.pairing
+```
+
+The prompt hides input and requires at least 12 characters. Choose a unique
+team passphrase. The server stores a salted password verifier. Password mode
+disables legacy pairing codes. Reviewers connect from Fill → Team sync using
+their name, the server address and the shared password. Names remain
+self-reported. Password changes retain the certificate and the password-mode
+offline queue. Keep access to the shared password limited to trusted reviewers.
+
 ## Run a team session
 
 Start the directory in **serve** mode instead of **admin**. Use a private
@@ -103,13 +126,14 @@ from intended clients. The administration page stays at
 `_matchduck._tcp.local.` via mDNS. If multicast is unavailable, enter the
 host IP and port manually. Discovery is skipped on loopback.
 
-1. Copy the pairing code from the server terminal and give it privately to
+1. In password mode, privately provide the team password. Otherwise copy
+   the pairing code from the server terminal and give it privately to
    the intended reviewers. Anyone with this shared credential can read team
    events and submit decisions under a chosen display name. Names are self-reported.
    Protect terminal logs and the adjacent `.pairing` file, which also holds
    the private key. Never send that file to clients.
 2. On each desktop, open **Fill → Team sync**, enter a name, choose **Find
-   servers** or type the address and port, paste the code and connect. The app
+   servers** or type the address and port, enter the password or code and connect. The app
    pins the certificate from the code and sends requests over TLS WebSockets.
    Use the same customer name and theater IDs as the imported package.
 3. Save an accept, reject or clear in Fill or Focus. The app saves the local
@@ -128,7 +152,7 @@ Import packages or decisions JSON to refresh the snapshot. Imported reviewer
 names may be unknown. CSV is available for review export only.
 
 During a connection loss the desktop queues new decisions locally. After a
-restart, reconnect with the same code and name to resume. A stale revision
+restart, reconnect to the same server with the same name to resume. A stale revision
 pauses the queue. Compare both decisions, discard the queued edits for that
 theater if appropriate and review it again locally. Discarding queued edits
 leaves local Fill results intact. Do not rely on the shared journal for a

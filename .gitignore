@@ -21,3 +21,6 @@ playwright-report/
 
 # Local cinema review evidence
 review-*.jsonl
+
+# Per-office public TLS certificate for the desktop build
+/src-tauri/office-certificate.txt

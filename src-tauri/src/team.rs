@@ -9,6 +9,16 @@ pub(crate) struct Team {
     link: Option<(String, String, Option<Client>)>,
 }
 
+const CERTIFICATE: &str = env!("MATCHDUCK_OFFICE_CERT");
+
+fn connect(address: &str, credential: &str) -> Result<Client, String> {
+    if credential.starts_with("md1.") {
+        Client::connect(address, credential)
+    } else {
+        Client::connect_password(address, CERTIFICATE, credential)
+    }
+}
+
 type State<'a> = tauri::State<'a, Arc<Mutex<Team>>>;
 
 async fn blocking<T: Send + 'static>(
@@ -29,14 +39,15 @@ pub(crate) async fn team_connect(
     state: State<'_>,
     address: String,
     pairing: String,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let state = Arc::clone(&state);
     blocking(move || {
         let mut team = state.lock().map_err(|_| "Team state unavailable")?;
         team.link = None;
-        let client = Client::connect(&address, &pairing)?;
+        let client = connect(&address, &pairing)?;
+        let scope = (!pairing.starts_with("md1.")).then(|| CERTIFICATE.to_owned());
         team.link = Some((address, pairing, Some(client)));
-        Ok(())
+        Ok(scope)
     })
     .await
 }
@@ -59,7 +70,7 @@ pub(crate) async fn team_request(state: State<'_>, command: Value) -> Result<Val
         let (address, pairing, slot) = team.link.as_mut().ok_or("Connect to a team first")?;
         let mut socket = match slot.take() {
             Some(client) => client,
-            None => Client::connect(address, pairing)?,
+            None => connect(address, pairing)?,
         };
         let result = socket.request(&command)?;
         *slot = Some(socket);

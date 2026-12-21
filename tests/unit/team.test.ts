@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("crypto", webcrypto);
   localStorage.clear();
-  call.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce(undefined).mockResolvedValueOnce(data);
+  call.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce("office-cert").mockResolvedValueOnce(data);
 });
 afterEach(async () => {
   await disconnectTeam();
@@ -49,13 +49,13 @@ test("offline retry retains event ID, revision and pairing scope", async () => {
   await vi.advanceTimersByTimeAsync(2000);
   expect(team.connected).toBe(false);
   await disconnectTeam();
-  call.mockResolvedValueOnce(undefined).mockResolvedValueOnce(data);
+  call.mockResolvedValueOnce("other-cert").mockResolvedValueOnce(data);
   await connectTeam("Lars", "other", "different");
   expect(team.pending).toHaveLength(0);
   await disconnectTeam();
-  call.mockResolvedValueOnce(undefined).mockResolvedValueOnce(data)
+  call.mockResolvedValueOnce("office-cert").mockResolvedValueOnce(data)
     .mockResolvedValueOnce({ event: {...event, revision: 2, action: "clear"} });
-  await connectTeam("Lars", "office", "secret");
+  await connectTeam("Lars", "office", "changed-password");
   expect(call).toHaveBeenLastCalledWith("team_request", {command: pending});
   expect(team.pending).toHaveLength(0);
 });

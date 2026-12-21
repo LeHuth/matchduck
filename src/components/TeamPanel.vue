@@ -56,10 +56,10 @@ async function disconnect() {
         <label>Server<input v-model.trim="address" required placeholder="Host and port" list="team-servers" /></label>
         <datalist id="team-servers"><option v-for="server in servers" :key="server">{{ server }}</option></datalist>
         <button type="button" class="pill" :disabled="finding || team.busy" @click="discover">{{ finding ? "Searching…" : "Find servers" }}</button>
-        <label>Pairing code<input v-model.trim="pairing" required type="password" autocomplete="off" /></label>
+        <label>Team password<input v-model="pairing" required type="password" autocomplete="current-password" /></label>
         <button class="pill active" :disabled="team.busy || finding">Connect</button>
       </form>
-      <p class="muted">Reconnect with the same name and code to resume pending changes.</p>
+      <p class="muted">Use the password from your team lead. Existing pairing codes also work on servers still using them.</p>
     </template>
     <template v-else>
       <p>{{ team.name }} · {{ team.address }} · {{ customer || "No customer selected" }}
