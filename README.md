@@ -523,6 +523,15 @@ a package or reference file commits all its tables and the rebuilt data together
 1. Decide the theaters under **Review**, and reject the automatic fills that
    are wrong. Theaters that you leave open stay unchanged.
 1. Click **Export** and choose a folder.
+1. On the same day, write the lists that say why each number was filled, with
+   the app running, and keep them with the export:
+
+   ```sh
+   scripts/fill-evidence.py CUSTOMER --out FOLDER --token-file APP_DATA_FOLDER/mcp-token
+   ```
+
+   Send only the `_customer.csv` file. It leaves out the names of other
+   customers; the `_INTERNAL` files have them.
 1. Run the fill script against the customer's database, for example in SQL
    Server Management Studio. It runs in one transaction and ends with a row of
    `filled`, `skipped`, and `expected`. A theater is skipped when it got a

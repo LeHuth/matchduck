@@ -92,7 +92,6 @@ impl Team {
                 cursor = row.get(0)?;
                 let mut event: Value = serde_json::from_str(&row.get::<_, String>(1)?)?;
                 event["id"] = json!(cursor);
-                // After a split or unlink, never suggest an old decision to the wrong venue.
                 if dashboard {
                     // Show recorded numbers even when they are ineligible for sharing.
                     let mut projected = event.clone();
@@ -252,43 +251,66 @@ impl Team {
     }
 }
 
+// Use the theater's current group. The link stored in the event can predate a
+// split, unlink or identity review.
 fn project_event(db: &Connection, event: &mut Value) -> Result<()> {
-    let approved:Option<i64>=db.prepare_cached("SELECT s.approved FROM match_groups g JOIN records r USING(group_id) JOIN reference_state s USING(group_id)
-      WHERE g.cinema_uuid=? AND r.customer=? AND r.theater_id=? AND s.group_id=(SELECT group_id FROM records WHERE customer=?2 AND theater_id=?3)")?
-      .query_row(params![event["uuid"].as_str(),event["customer"].as_str(),event["theaterId"].as_str()],|r|r.get(0)).optional()?.flatten();
+    let accepted = event["ffa"].as_i64();
+    let current: Option<(i64, bool)> = db
+        .prepare_cached(
+            "SELECT group_id,cinema_uuid IS NOT NULL FROM records JOIN match_groups USING(group_id)
+             WHERE customer=? AND theater_id=?",
+        )?
+        .query_row(
+            params![event["customer"].as_str(), event["theaterId"].as_str()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let approved: Option<i64> = match current {
+        Some((group, true)) => db
+            .prepare_cached("SELECT approved FROM reference_state WHERE group_id=?")?
+            .query_row([group], |r| r.get(0))
+            .optional()?
+            .flatten(),
+        _ => None,
+    };
     for field in ["ffa", "previousFfa"] {
         if event[field].as_i64() != approved {
             event[field] = Value::Null;
         }
     }
-    event["targets"] = if event["ffa"].is_null() {
-        json!([])
-    } else {
-        targets(db, event)?
+    event["targets"] = json!([]);
+    let (Some((group, _)), Some(ffa)) = (current, accepted) else {
+        return Ok(());
     };
+    if approved == Some(ffa) {
+        event["targets"] = targets(db, event, group, ffa)?;
+    } else if approved.is_none() {
+        // Kept apart from ffa and targets, which clients offer for acceptance.
+        event["evidence"] = json!({"ffa":ffa,"disputed":disputed(db, group)?,
+            "targets":targets(db, event, group, ffa)?});
+    }
     Ok(())
 }
 
-fn targets(db: &Connection, event: &Value) -> Result<Value> {
-    let Some(uuid) = event["uuid"].as_str() else {
-        return Ok(json!([]));
-    };
+fn disputed(db: &Connection, group: i64) -> Result<bool> {
+    Ok(db
+        .prepare_cached(
+            "SELECT count(DISTINCT CASE WHEN customer IS NULL THEN ffa END)>1 FROM records WHERE group_id=?",
+        )?
+        .query_row([group], |r| r.get(0))?)
+}
+
+fn targets(db: &Connection, event: &Value, group: i64, ffa: i64) -> Result<Value> {
     let mut q = db.prepare_cached(
-        "SELECT b.customer,b.theater_id FROM records a JOIN match_groups g USING(group_id)
-         JOIN records b ON b.group_id=a.group_id
-         WHERE g.cinema_uuid=? AND a.customer=? AND a.theater_id=? AND b.customer<>a.customer
+        "SELECT b.customer,b.theater_id FROM records b
+         WHERE b.group_id=? AND b.customer<>?
          AND b.ffa IS NULL AND b.status NOT IN ('closed','hasNumber','differs')
-         AND NOT EXISTS(SELECT 1 FROM records x WHERE x.customer=b.customer AND x.ffa=?4)
+         AND NOT EXISTS(SELECT 1 FROM records x WHERE x.customer=b.customer AND x.ffa=?)
          ORDER BY b.customer",
     )?;
     let list = q
         .query_map(
-            params![
-                uuid,
-                event["customer"].as_str(),
-                event["theaterId"].as_str(),
-                event["ffa"].as_i64()
-            ],
+            params![group, event["customer"].as_str(), ffa],
             |r| Ok(json!({"customer":r.get::<_,String>(0)?,"theaterId":r.get::<_,String>(1)?})),
         )?
         .collect::<rusqlite::Result<Vec<Value>>>()?;
@@ -329,6 +351,10 @@ mod tests {
         assert_eq!(data["references"].as_array().unwrap().len(), 2);
         let saved = team.process("a".into(), &save())?;
         assert!(saved["event"]["ffa"].is_null());
+        assert_eq!(
+            saved["event"]["evidence"],
+            json!({"ffa":1234,"disputed":true,"targets":[{"customer":"B","theaterId":"43"}]})
+        );
         let history = team.dashboard(0)?;
         assert_eq!(history["events"][0]["ffa"], 1234);
         assert_eq!(history["events"][0]["targets"], json!([]));
@@ -343,6 +369,7 @@ mod tests {
         assert_eq!(resolved["references"], json!([]));
         assert_eq!(resolved["referenceHints"][0]["ffa"], 1234);
         assert_eq!(resolved["events"][0]["ffa"], 1234);
+        assert!(resolved["events"][0]["evidence"].is_null());
         assert_eq!(
             team.db
                 .query_row("SELECT ffa FROM suggestions", [], |r| r.get::<_, i64>(0))?,
@@ -356,6 +383,31 @@ mod tests {
                 .len(),
             2
         );
+        Ok(())
+    }
+
+    #[test]
+    fn unlinked_decisions_are_evidence_until_the_group_is_linked() -> Result<()> {
+        let dir = directory()?;
+        let mut team = Team::open(&dir.0.join("test.sqlite"), true)?;
+        team.db
+            .execute("UPDATE match_groups SET cinema_uuid=NULL", [])?;
+        let peers = json!([{"customer":"B","theaterId":"43"}]);
+        let event = team.process("a".into(), &save())?["event"].take();
+        assert!(event["ffa"].is_null());
+        assert_eq!(event["targets"], json!([]));
+        assert_eq!(
+            event["evidence"],
+            json!({"ffa":1234,"disputed":false,"targets":peers})
+        );
+        team.db.execute(
+            "UPDATE match_groups SET cinema_uuid='one' WHERE group_id=1",
+            [],
+        )?;
+        let event = team.history(0, false)?["events"][0].take();
+        assert_eq!(event["ffa"], 1234);
+        assert_eq!(event["targets"], peers);
+        assert!(event["evidence"].is_null());
         Ok(())
     }
 

@@ -7,7 +7,7 @@ import { confirmFill, openFillFocus, closeFillFocus, state } from "../../src/sto
 import type { FillCustomer, FillRow } from "../../src/types";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  chooseReference, selectTeamCustomer, connectTeam, disconnectTeam, discardBlocked, queueDecision, suggestions, team,
+  chooseReference, selectTeamCustomer, connectTeam, disconnectTeam, discardBlocked, peerEvidence, queueDecision, suggestions, team,
 } from "../../src/team";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -37,6 +37,41 @@ test("suggestions follow linked targets and disappear after a reversal", async (
   call.mockResolvedValueOnce({ ...data, events: [{...event, revision: 2, action: "clear"}] });
   await vi.advanceTimersByTimeAsync(2000);
   expect(suggestions("B")).toEqual([]);
+});
+
+test("Focus shows disputed peer decisions without offering them", async () => {
+  await connectTeam("Lars", "office", "code");
+  const disputed = { ...event, revision: 2, ffa: null, targets: [], evidence: { ffa: 4567, disputed: true, targets: event.targets } };
+  call.mockResolvedValueOnce({ ...data, events: [disputed] });
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(suggestions("B")).toEqual([]);
+  state.fill.selected = "B";
+  state.fill.rows = { review: [{
+    theaterId: "43", name: "Gloria", decision: null, candidates: [], referenceHolders: [], status: "review",
+    reason: null, currentFfa: null, proposedFfa: null, numberInUse: false, numberHolders: [],
+    street: "", city: "", postalCode: "", assessment: null,
+  } as FillRow] };
+  openFillFocus();
+  const reference = vi.spyOn(api, "referenceOverview").mockResolvedValue(state.reference);
+  const save = vi.spyOn(api, "focusDecision");
+  const focus = mount(FillFocus);
+  try {
+    expect(focus.get(".team-evidence").text()).toContain("4567");
+    expect(focus.get(".team-evidence").text()).toContain("Anna for A (Gloria)");
+    expect(focus.find(".team-evidence button").exists()).toBe(false);
+    expect(focus.find(".team-offer").exists()).toBe(false);
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "y", bubbles: true }));
+    await flushPromises();
+    expect(save).not.toHaveBeenCalled();
+    call.mockResolvedValueOnce({ ...data, events: [{ ...event, revision: 3, action: "clear", ffa: null, targets: [] }] });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(peerEvidence("B", "43")).toEqual([]);
+  } finally {
+    focus.unmount();
+    closeFillFocus();
+    reference.mockRestore();
+    save.mockRestore();
+  }
 });
 
 test("offline retry retains event ID, revision and pairing scope", async () => {

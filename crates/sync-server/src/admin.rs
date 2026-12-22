@@ -69,6 +69,45 @@ fn assessments(db: &Connection) -> Result<String> {
     )?)
 }
 
+// Dashboard preferences must not advance the directory revision or break
+// the undo history for cinema corrections.
+fn progress_settings(db: &Connection) -> Result<String> {
+    if !db.table_exists(None, "progress_settings")? {
+        return Ok("[]".into());
+    }
+    Ok(db.query_row(
+        "SELECT json_group_array(json_object('customer',customer,'included',included,'reviewer',reviewer))
+         FROM progress_settings", [], |row| row.get(0),
+    )?)
+}
+
+fn save_progress(db: &mut Connection, command: &Value) -> Result<()> {
+    let rows = command.as_array().ok_or("Expected customer settings")?;
+    let tx = db.transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS progress_settings (
+        customer TEXT PRIMARY KEY COLLATE NOCASE, included INTEGER NOT NULL, reviewer TEXT NOT NULL
+    )",
+    )?;
+    for row in rows {
+        let customer = row["customer"].as_str().ok_or("Missing customer")?;
+        let included = row["included"].as_bool().ok_or("Missing selection")?;
+        let reviewer = row["reviewer"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| s.chars().count() <= 60 && !s.chars().any(char::is_control))
+            .ok_or("Invalid reviewer name")?;
+        if tx.execute("INSERT INTO progress_settings(customer,included,reviewer)
+            SELECT customer,?2,?3 FROM records WHERE customer=?1 LIMIT 1
+            ON CONFLICT(customer) DO UPDATE SET included=excluded.included,reviewer=excluded.reviewer",
+            params![customer,included,reviewer])? != 1 {
+            return Err("Unknown customer. Refresh the dashboard.".into());
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 fn header<'a>(req: &'a Request, name: &'static str) -> Option<&'a str> {
     req.headers()
         .iter()
@@ -114,7 +153,12 @@ fn handle(
         return Ok(error(req, 403, "Use the local admin address")?);
     }
     match (req.method(), req.url()) {
-        (&Method::Get, "/") => send(req, 200, include_str!("admin.html"), true)?,
+        (&Method::Get, "/") => send(
+            req,
+            200,
+            &include_str!("admin.html").replace("/* PROGRESS */", include_str!("progress.js")),
+            true,
+        )?,
         (&Method::Get, url) if url.starts_with("/api/team?after=") => {
             let Ok(after) = url.trim_start_matches("/api/team?after=").parse::<i64>() else {
                 return Ok(error(req, 400, "Invalid cursor")?);
@@ -136,18 +180,26 @@ fn handle(
             send(req, 200, &cache.as_ref().unwrap().1, false)?;
         }
         (&Method::Get, "/api/assessments") => send(req, 200, &assessments(db)?, false)?,
-        (&Method::Post, "/api/action") => {
+        (&Method::Get, "/api/progress") => send(req, 200, &progress_settings(db)?, false)?,
+        (&Method::Post, "/api/action" | "/api/progress") => {
             if header(&req, "X-Matchduck") != Some("1") {
                 return Ok(error(req, 403, "Missing action header")?);
             }
             let mut bytes = Vec::new();
             req.as_reader().take(65537).read_to_end(&mut bytes)?;
             if bytes.len() > 65536 {
-                return Ok(error(req, 413, "Too many rows selected")?);
+                return Ok(error(req, 413, "Request too large")?);
             }
             let Ok(command) = serde_json::from_slice::<Value>(&bytes) else {
                 return Ok(error(req, 400, "Invalid action")?);
             };
+            if req.url() == "/api/progress" {
+                match save_progress(db, &command) {
+                    Ok(()) => send(req, 200, &progress_settings(db)?, false),
+                    Err(e) => error(req, 422, &e.to_string()),
+                }?;
+                return Ok(());
+            }
             if command["revision"].as_i64() != Some(revision(db)?) {
                 return Ok(error(
                     req,
@@ -203,6 +255,36 @@ pub(super) fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn progress_preferences_are_atomic_and_separate_from_identity_history() -> Result<()> {
+        let mut db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("schema.sql"))?;
+        db.execute_batch(include_str!("migration.sql"))?;
+        db.execute_batch(
+            "INSERT INTO match_groups VALUES (1,'unlinked',NULL);
+            INSERT INTO records VALUES (1,'FilmAgentin','1',NULL,'','review','{}');",
+        )?;
+        assert_eq!(progress_settings(&db)?, "[]");
+        let mut rows = json!([{"customer":"FILMAGENTIN","reviewer":" Anna ","included":false}]);
+        save_progress(&mut db, &rows)?;
+        let saved: Value = serde_json::from_str(&progress_settings(&db)?)?;
+        assert_eq!(
+            saved,
+            json!([{"customer":"FilmAgentin","reviewer":"Anna","included":0}])
+        );
+        rows[0]["included"] = json!(true);
+        rows.as_array_mut()
+            .unwrap()
+            .push(json!({"customer":"unknown","reviewer":"","included":true}));
+        assert!(save_progress(&mut db, &rows).is_err());
+        assert_eq!(
+            serde_json::from_str::<Value>(&progress_settings(&db)?)?,
+            saved
+        );
+        assert_eq!(revision(&db)?, 0);
+        Ok(())
+    }
+
     #[test]
     fn migrate_pilot_preserves_ids_and_blocks_parallel_update() -> Result<()> {
         let dir = Scratch::new()?;

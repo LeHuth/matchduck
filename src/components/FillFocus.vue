@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { suggestions, team } from "../team";
+import { peerEvidence, suggestions, team } from "../team";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ArrowLeft, ArrowRight, Bot, Check, Copy, Info, Undo2, Users, X } from "lucide-vue-next";
 import FillDetailsDialog from "./FillDetailsDialog.vue";
@@ -235,6 +235,19 @@ const teamOffers = computed(() => {
     }
   }
   return Array.from(offers, ([ffa, sources]) => ({ ffa, sources: sources.join(", ") }));
+});
+
+/** Numbers accepted at other customers without an approved reference: shown, never offered with a button or Y. */
+const acceptedElsewhere = computed(() => {
+  const numbers = new Map<number, { disputed: boolean; sources: string[] }>();
+  if (row.value) {
+    for (const { event, evidence } of peerEvidence(state.fill.selected, row.value.theaterId)) {
+      const entry = numbers.get(evidence.ffa) ?? { disputed: evidence.disputed, sources: [] };
+      entry.sources.push(`${event.actor} for ${event.customer} (${event.name || "no name"})`);
+      numbers.set(evidence.ffa, entry);
+    }
+  }
+  return Array.from(numbers, ([ffa, { disputed, sources }]) => ({ ffa, disputed, sources: sources.join(", ") }));
 });
 
 // Preserve the AI shortcut and never choose between conflicting team numbers.
@@ -606,6 +619,18 @@ onBeforeUnmount(() => {
               </button>
             </div>
             <span class="muted">Accepted by {{ offer.sources }}</span>
+          </section>
+
+          <section v-for="entry in acceptedElsewhere" :key="entry.ffa" class="decision team-evidence">
+            <div class="decision-head">
+              <Users :size="16" class="decision-icon" />
+              <span class="strong">Accepted elsewhere: FFA {{ entry.ffa }}</span>
+            </div>
+            <span class="muted">Accepted by {{ entry.sources }}</span>
+            <span class="muted">
+              {{ entry.disputed ? "The reference has several numbers for this cinema." : "No approved shared number confirms it." }}
+              Check that it is the same cinema.
+            </span>
           </section>
 
           <section

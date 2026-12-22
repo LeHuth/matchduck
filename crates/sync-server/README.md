@@ -66,15 +66,28 @@ Open [local administration](http://127.0.0.1:8788/). This is a single-user
 tool on a trusted workstation. Local processes can access it without a password.
 Keep it on loopback. Stop the process with Ctrl+C before refreshing data.
 
+- **To decide** opens the live Focus progress overview. All imported customers
+  start included. **Choose customers & reviewers** saves the patch list and
+  optional assignments on the host without changing the packages, permissions
+  or identity undo history. Use Refresh to load changes saved in another tab.
+  Only theaters in the imported review queue count. A confirmed assistant
+  decision or a person's acceptance or rejection counts once. An unconfirmed
+  suggestion, skip or clear leaves work open. A newer decision in a refreshed
+  package takes precedence over earlier team activity.
+- Reviewer totals credit the latest synced decision per theater. Today follows
+  the browser's local clock. Offline edits appear once synced. The estimate
+  divides remaining reviews by net completions in the last hour. It pauses
+  without an online team, three net completions or activity in the last 15 minutes.
 - **Identity review** ranks groups by potential cross-customer fills. The
-  estimate requires an approved reference number, another customer, and an
-  eligible missing number without an existing assignment in that customer.
+  estimate requires an approved reference number or a group with conflicting
+  numbers, another customer, and an eligible missing number without an
+  existing assignment in that customer.
   It cannot predict how many records will still match after a split.
   **Deferred** keeps all remaining unresolved groups searchable, including
   singletons. Search Directory for `customer ffa discrepancy` to find flags.
 - **AI recommendations** shows the latest stored recommendation for each group
   that still has unassigned records: clusters, confidence, reason and conflicts.
-  Each cluster starts with its records selected. Untick duplicate customers, then
+  Unchanged clusters start with their records selected. Untick duplicate customers, then
   choose **Create identity**. Records that left the group since the assessment are
   greyed out. A recommendation disappears once none of its records are unassigned.
 - In either review tab, select records in one group and choose **Create identity**.
@@ -177,7 +190,10 @@ host IP and port manually. Discovery is skipped on loopback.
    Use the same customer name and theater IDs as the imported package.
 3. Save an accept, reject or clear in Fill or Focus. The app saves the local
    decision first. While connected, it checks for new events every two seconds.
-   An acceptance for a linked cinema appears as a suggestion at other customers.
+   An acceptance that matches the approved reference number of a linked cinema
+   appears as a suggestion at other customers. Without an approved number, for
+   example in an unlinked group or with conflicting reference numbers, it appears
+   as **Accepted elsewhere**: information only, without a button or shortcut.
    Review the evidence before applying it. The team journal does not write into
    other customers' files or change the directory's imported snapshot.
 4. On the dashboard, the roster shows each active connection and selected

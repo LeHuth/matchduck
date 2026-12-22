@@ -1,0 +1,142 @@
+{
+  "writtenAt": "2026-12-22T09:22:34Z",
+  "run": {
+    "customer": "FILMPERLEN",
+    "source_table": "vsfilmperlen_dbo_Theater_2026_12_11_115849_filmperlen",
+    "ran_at": "2026-12-21 17:19:16.511976",
+    "known": 206,
+    "correct": 157,
+    "wrong": 17,
+    "undecided": 32,
+    "reference_stamp": "4169:38340930221759517276544",
+    "run_stamp": "1435:13514632433177935291855"
+  },
+  "otherRuns": [
+    {
+      "customer": "24BILDER",
+      "source_table": "vs24bilder_dbo_Theater_2026_12_11_122437_24bilder",
+      "ran_at": "2026-12-18 11:24:52.659156",
+      "known": 1510,
+      "correct": 1020,
+      "wrong": 33,
+      "undecided": 457,
+      "reference_stamp": "4177:38458038796275303271200",
+      "run_stamp": "4166:38626648556597379985937"
+    },
+    {
+      "customer": "Alpenrepublik",
+      "source_table": "alpen_alpenrepublik_dbo_Theater_2026_12_08_143012",
+      "ran_at": "2026-12-18 13:47:15.371363",
+      "known": 13,
+      "correct": 5,
+      "wrong": 2,
+      "undecided": 6,
+      "reference_stamp": "4174:38423679450432742894056",
+      "run_stamp": "2477:22682026943862987582255"
+    },
+    {
+      "customer": "FARBFILM",
+      "source_table": "farbfilm_dbo_Theater_2026_12_11_121837_farbfilm",
+      "ran_at": "2026-12-17 09:26:34.247006",
+      "known": 1316,
+      "correct": 906,
+      "wrong": 35,
+      "undecided": 375,
+      "reference_stamp": "4177:38458038796275303271200",
+      "run_stamp": "3089:28663153741220984354508"
+    },
+    {
+      "customer": "FILMPERLEN",
+      "source_table": "vsfilmperlen_dbo_Theater_2026_12_11_115849_filmperlen",
+      "ran_at": "2026-12-21 17:19:16.511976",
+      "known": 206,
+      "correct": 157,
+      "wrong": 17,
+      "undecided": 32,
+      "reference_stamp": "4169:38340930221759517276544",
+      "run_stamp": "1435:13514632433177935291855"
+    },
+    {
+      "customer": "FILMWELT",
+      "source_table": "vsfilmwelt_dbo_Theater_2026_12_11_115810_filmwelt",
+      "ran_at": "2026-12-21 17:14:13.388969",
+      "known": 897,
+      "correct": 657,
+      "wrong": 24,
+      "undecided": 216,
+      "reference_stamp": "4169:38340930221759517276544",
+      "run_stamp": "3265:29826642910030059715207"
+    },
+    {
+      "customer": "Filmagentin",
+      "source_table": "filmagentin_dbo_Theater_2026_12_08_145727_filmagentin",
+      "ran_at": "2026-12-18 10:24:22.631345",
+      "known": 1147,
+      "correct": 773,
+      "wrong": 36,
+      "undecided": 338,
+      "reference_stamp": "2945:27242272211725973498439",
+      "run_stamp": "3539:32650053661750422115936"
+    },
+    {
+      "customer": "PORTAUPRINCE",
+      "source_table": "vsportauprince_dbo_Theater_2026_12_11_115255_portauprince",
+      "ran_at": "2026-12-22 08:55:33.618419",
+      "known": 1267,
+      "correct": 1080,
+      "wrong": 2,
+      "undecided": 185,
+      "reference_stamp": "4169:38340930221759517276544",
+      "run_stamp": "2226:20314881029675789170054"
+    },
+    {
+      "customer": "VSTOBIS",
+      "source_table": "vstobis_dbo_Theater_2026_12_07_124451",
+      "ran_at": "2026-12-21 16:38:46.073752",
+      "known": 1267,
+      "correct": 779,
+      "wrong": 52,
+      "undecided": 436,
+      "reference_stamp": "2907:26409788263745055305231",
+      "run_stamp": "2217:20264324556486662021128"
+    },
+    {
+      "customer": "WELTKINO",
+      "source_table": "weltkino_dbo_Theater_2026_12_11_114819_weltkino",
+      "ran_at": "2026-12-18 09:20:17.244844",
+      "known": 966,
+      "correct": 604,
+      "wrong": 33,
+      "undecided": 329,
+      "reference_stamp": "4177:38458038796275303271200",
+      "run_stamp": "3153:29222940897990053608818"
+    }
+  ],
+  "reference": [
+    {
+      "source": "FILMAGENTIN",
+      "source_table": "filmagentin_dbo_Theater_2026_12_08_145727_filmagentin",
+      "loaded_at": "2026-12-17 09:27:25.455260"
+    },
+    {
+      "source": "SHARC",
+      "source_table": "sharc_2026_12_03_FFA_SHARC_kino_ffanr",
+      "loaded_at": "2026-12-17 09:27:25.455260"
+    },
+    {
+      "source": "SHARC",
+      "source_table": "sharc_2026_12_03_FFA_SHARC_saal_ffanr",
+      "loaded_at": "2026-12-17 09:27:25.455260"
+    },
+    {
+      "source": "TOBIS",
+      "source_table": "vstobis_dbo_Theater_2026_12_07_124451",
+      "loaded_at": "2026-12-17 09:27:25.455260"
+    },
+    {
+      "source": "openair",
+      "source_table": "openair_2025_09_10_OpenAir_Rundschreiben_Gesamtliste_Verleiher",
+      "loaded_at": "2026-12-17 09:27:25.455260"
+    }
+  ]
+}

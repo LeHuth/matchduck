@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { computed, ref } from "vue";
 import { isTauri } from "../api";
 import {
-  chooseReference, connectTeam, currentConflict, disconnectTeam, discardBlocked, suggestions, team,
+  chooseReference, connectTeam, currentConflict, disconnectTeam, discardBlocked, peerEvidence, suggestions, team,
 } from "../team";
 
 const props = defineProps<{ customer: string | null }>();
@@ -27,6 +27,7 @@ async function choose(row: typeof team.references[number]) {
   catch (e) { error.value = String(e); }
 }
 const hints = computed(() => suggestions(props.customer));
+const evidence = computed(() => peerEvidence(props.customer));
 const conflict = computed(currentConflict);
 async function discover() {
   error.value = "";
@@ -62,6 +63,7 @@ async function disconnect() {
         <template v-if="conflicts.length"> · {{ conflicts.length }} reference conflicts</template>
         <template v-if="team.referenceHints.length"> · {{ team.referenceHints.length }} reference suggestions</template>
         <template v-if="hints.length"> · {{ hints.length }} team suggestions</template>
+        <template v-if="evidence.length"> · {{ evidence.length }} accepted elsewhere</template>
       </span>
     </summary>
     <template v-if="!team.active">
@@ -111,6 +113,15 @@ async function disconnect() {
           #{{ hint.target }} · {{ hint.event.name }} · FFA {{ hint.event.ffa }} · {{ hint.event.actor }} ({{ hint.event.customer }})
         </li>
       </ul>
+      <details v-if="evidence.length">
+        <summary>Accepted elsewhere, no approved shared number</summary>
+        <p>The reference is disputed or the cinemas aren’t linked yet. Check that it is the same cinema.</p>
+        <ul>
+          <li v-for="item in evidence" :key="item.event.id + ':' + item.target">
+            #{{ item.target }} · {{ item.event.name }} · FFA {{ item.evidence.ffa }} · {{ item.event.actor }} ({{ item.event.customer }})
+          </li>
+        </ul>
+      </details>
     </template>
     <p v-if="error" role="alert">{{ error }}</p>
   </details>

@@ -343,6 +343,12 @@ mod tests {
         let address = addr.to_string();
         assert!(Client::connect(&address, &old).is_err());
         assert!(Client::connect_password(&address, &cert, "wrong password").is_err());
+        // A build without an embedded certificate uses the existing pairing
+        // input to supply the public pin and the same password login frame.
+        let prefix = format!("md1.{cert}.password:");
+        let mut generic = Client::connect(&address, &format!("{prefix}test password 123"))?;
+        assert_eq!(generic.request(&json!({"type":"poll"}))?["type"], "poll");
+        drop(generic);
         let mut client = Client::connect_password(&address, &cert, "test password 123")?;
         assert_eq!(client.request(&json!({"type":"poll"}))?["type"], "poll");
         Ok(())

@@ -4,7 +4,7 @@ SELECT r.group_id, count(*) AS targets
 FROM records r
 JOIN match_groups g USING(group_id)
 JOIN reference_state s USING(group_id)
-WHERE g.cinema_uuid IS NULL AND s.approved IS NOT NULL
+WHERE g.cinema_uuid IS NULL AND (s.approved IS NOT NULL OR g.state='conflicting numbers')
   AND r.customer IS NOT NULL AND r.ffa IS NULL
   AND r.status NOT IN ('closed','hasNumber','differs')
   AND coalesce(r.evidence->>'decision','') <> 'reject'

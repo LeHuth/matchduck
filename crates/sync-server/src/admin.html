@@ -20,7 +20,9 @@ button:hover:enabled{background:#f4f4fd;border-color:#5e6ad2}
 button:disabled{opacity:.54;cursor:default}
 .primary,.primary:hover:enabled{background:#515ec8;color:white;border-color:#515ec8}
 :focus-visible{outline:3px solid #949eed}
-nav button{flex:1;min-width:120px;padding:13px 18px;text-align:left;color:#585d66;border-color:#dedfe2}
+nav{align-items:stretch;gap:8px}
+nav button{flex:1;min-width:122px;padding:11px 9px;overflow-wrap:anywhere;text-align:left;color:#585d66;border-color:#dedfe2}
+nav button{line-height:1.25;display:flex;flex-direction:column;justify-content:space-between;gap:6px}
 nav b{display:block;color:#16181e;font-size:23px}
 nav [aria-pressed=true]{border-color:#5e6ad2;background:#f1f2ff;color:#4550b8;box-shadow:0 0 0 1px #5e6ad2}
 nav [aria-pressed=true] b{color:inherit}
@@ -62,6 +64,36 @@ dt{color:#62666f}
 dd{margin:0}
 .change{padding:14px 16px;background:#f5f6fa;font-size:17px;border-radius:8px;margin:17px 0}
 .gone td{color:#9a9da5}
+#progress{margin-top:20px}
+#progress section{padding:18px 20px;margin-bottom:16px}
+#progress .summary{display:grid;grid-template-columns:2fr 1fr 1fr;gap:24px;align-items:center}
+#progress .metric{display:block;font-size:26px;letter-spacing:-.7px;margin:2px 0}
+#progress .summary>div+div{border-left:1px solid #dedfe2;padding-left:22px}
+#progress table td{vertical-align:middle}
+#progress .scroll{margin-bottom:8px}
+#progress .number{text-align:right;font-variant-numeric:tabular-nums}
+#progress .remaining{font-weight:650;color:#4550b8;font-size:15px}
+#progress .complete{color:#107657}
+#progress .bar{display:flex;align-items:center;gap:8px;min-width:140px}
+#progress .bar span{min-width:40px;text-align:right}
+progress{display:block;border:0;height:9px;width:100%;border-radius:8px;overflow:hidden;background:#e8eaf3;accent-color:#5e6ad2}
+progress::-webkit-progress-bar{background:#e8eaf3}
+progress::-webkit-progress-value{background:#5e6ad2;border-radius:8px}
+progress::-moz-progress-bar{background:#5e6ad2;border-radius:8px}
+progress[value="100"]::-webkit-progress-value{background:#14906b}
+#progress .summary progress{height:12px;margin:9px 0}
+#progress .tag.online{background:#edf8f4;color:#16604d}
+#customerDialog{width:min(580px,95vw);padding:0;border:1px solid #dedfe2;border-radius:12px;color:inherit}
+#customerDialog::backdrop{background:#10182a66}
+#customerDialog form{display:flex;flex-direction:column;max-height:85vh}
+#customerDialog .flex,#customerDialog p{padding:12px 18px}
+#customerDialog .scroll{margin:0}
+#customerDialog label{display:flex;align-items:center;gap:6px;color:inherit;cursor:pointer}
+#customerDialog th{position:sticky;top:0}
+#customerDialog td{vertical-align:middle;padding:6px 12px}
+#customerDialog input[type=text]{width:100%}
+#setupError{color:#a42e2e}
+@media(max-width:850px){#progress .summary{grid-template-columns:1fr;gap:12px}#progress .summary>div+div{padding:0;border:0}}
 </style>
 <header><div class="flex">
 <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#5e6ad2"/><path d="M5 15Q9 18 14 15A6 6 0 1 1 25 12L29 14L24 16Q24 26 14 26Q5 26 5 15" fill="white"/><circle cx="21" cy="11" r="1.5" fill="#515ec8"/></svg>
@@ -70,13 +102,38 @@ dd{margin:0}
 </div></header>
 <main>
 <div role="status" id="notice">Loading directory…</div>
-<h1>Cinema identities</h1>
+<h1>Team dashboard</h1>
 <section class="flex" id="team" aria-label="Team connections">
 <strong id="presence" role="status">Checking connections…</strong>
 <div id="people"></div>
 <button class="push" id="latest" hidden>Show latest decisions</button>
 </section>
 <nav id="tabs" aria-label="Directory views"></nav>
+<div id="progress" hidden>
+<section>
+<div class="flex"><h2>Focus progress</h2><small id="scope"></small><button class="push" id="configure">Choose customers &amp; reviewers</button></div>
+<div class="summary" id="overview"></div>
+</section>
+<section>
+<div class="flex"><h2>Customers</h2><small id="progressStatus" class="push"></small></div>
+<div id="customers" class="scroll"></div>
+<small>Accepted numbers and deliberate rejections count as decided. Skips, cleared decisions and unconfirmed AI decisions remain open. Offline edits appear after sync.</small>
+</section>
+<section>
+<h2>Reviewers</h2>
+<div id="reviewers" class="scroll"></div>
+<small>Each completed theater counts once for its latest reviewer. Today uses local time. Package decisions without a synced reviewer appear separately.</small>
+</section>
+</div>
+<dialog id="customerDialog" aria-labelledby="setupTitle">
+<form id="settingsForm">
+<div class="flex"><h2 id="setupTitle">Customers receiving the patch</h2><button class="push" type="button" id="selectAll">All</button><button type="button" id="selectNone">None</button></div>
+<p class="muted">Only checked customers count toward progress. Assignments are for planning and do not limit who can review a customer.</p>
+<div class="scroll"><table><thead><tr><th>Include customer</th><th>Assigned reviewer (optional)</th></tr></thead><tbody id="customerSettings"></tbody></table></div>
+<datalist id="reviewerNames"></datalist>
+<div class="flex"><span id="setupError" role="alert"></span><button class="push" type="button" id="cancelSetup">Cancel</button><button class="primary" id="saveSetup">Save</button></div>
+</form>
+</dialog>
 <div class="flex" id="tools" hidden>
 <input id="search" type="search" placeholder="Search cinemas, addresses, IDs or FFA numbers" aria-label="Search">
 <select id="filter" aria-label="Filter results"></select>
@@ -98,10 +155,11 @@ const fmt=n=>n.toLocaleString('en-US');
 const address=r=>[r.street,r.postal_code,r.city].filter(Boolean).join(' ');
 const source=r=>r.customer||r.source||'Reference';
 const size=40;
-let views={},tab='Directory',items=[],offset=0,revision,locked=false;
+let views={},tab='Progress',items=[],offset=0,revision,locked=false;
 let cursor=0,live=[],imports=[];
 const timeValue=at=>Date.parse(typeof at==='string'?at.replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)$/,'$1T$2Z'):at)||0;
 const when=at=>timeValue(at)?new Date(timeValue(at)).toLocaleString():'Time unknown';
+/* PROGRESS */
 function decision(e,imported=false){
   const state=imported?'Imported decisions':'Team decisions';
   const actor=e.actor==='person'&&imported?'Reviewer name unavailable':e.actor||'Unknown';
@@ -166,7 +224,9 @@ async function poll(){
     }
     more=data.events.length===500&&data.cursor>cursor;
     cursor=data.cursor;
+    updateProgress(data.clients, data.enabled, more, data.events.length>0);
   }catch{
+    updateProgress(null,false,false,false);
     $('presence').textContent='Connection status unavailable · Retrying…';
     $('presence').className='';
     $('people').replaceChildren();
@@ -185,7 +245,9 @@ function recommendation(assessment,byRow,unassigned,data){
   });
   if(!rows.some(r=>r.available))return null;
   const assessed=new Set(rows.map(r=>r.rowid)), byId=new Map(rows.map(r=>[r.rowid,r]));
-  const changed=rows.some(r=>!r.available)||unassigned.some(r=>!assessed.has(r.rowid));
+  const changed=rows.some(r=>!r.available)||unassigned.some(r=>!assessed.has(r.rowid)||r.state!==assessment.evidence.reason);
+  // A regroup can retain the original group ID for a different subset of rows.
+  for (const row of rows) row.preselected=row.available&&!changed;
   const pick=ids=>ids.map(id=>byId.get(id)).filter(Boolean);
   const proposal=assessment.recommendation, id='Group '+assessment.group_id;
   const title=rows.find(r=>r.name)?.name||'Unnamed cinema', state=assessment.confidence+' confidence';
@@ -194,7 +256,8 @@ function recommendation(assessment,byRow,unassigned,data){
     subtitle:[id,state,proposal.clusters.length+' clusters',changed&&'Group changed since assessment'].filter(Boolean).join(' · '),
     search:[id,title,state,proposal.reason,...rows.map(r=>[r.name,address(r),source(r),r.theater_id,r.ffa].join(' '))].join(' ').toLowerCase()};
 }
-function prepare(data,assessments){
+function prepare(data,assessments,settings){
+  setProgressData(data.records,settings);
   revision=data.revision;
   $('revision').textContent='Revision '+revision;
   const groups=new Map(), byId=new Map();
@@ -204,7 +267,7 @@ function prepare(data,assessments){
     location:address(r),confirmed:r.confirmed
   },true));
   const conflicts=new Set(data.conflicts), discrepancies=new Set(data.discrepancies);
-  views={Directory:[],Review:[],"AI recommendations":[],Deferred:[],"FFA conflicts":[],Suggestions:[],Decisions:historyEntries(),Activity:[]};
+  views={Progress:[],Directory:[],Review:[],"AI recommendations":[],Deferred:[],"FFA conflicts":[],Suggestions:[],Decisions:historyEntries(),Activity:[]};
   for(const r of data.records){
     const key=r.uuid||'group-'+r.group_id;
     if(!groups.has(key)) groups.set(key,[]);
@@ -258,11 +321,21 @@ function switchTab(name){
   for(const [key,value] of Object.entries(views)){
     const b=document.createElement('button');
     b.innerHTML=(key==='Review'?'Identity review':key)+'<b>'+fmt(value.length)+'</b>';
+    if(key==='Progress'){
+      b.innerHTML='To decide<b id="remainingCount"></b>';
+      b.title='Focus progress';
+    }
     if(key==='Decisions')b.querySelector('b').id='decisionsCount';
     b.setAttribute('aria-pressed',key===tab);
     b.onclick=()=>{ $('search').value='';switchTab(key) };
     $('tabs').append(b);
   }
+  const progress=tab==='Progress';
+  $('grid').hidden=$('tools').hidden=progress;
+  $('progress').hidden=!progress;
+  $('latest').hidden=true;
+  renderProgress();
+  if(progress)return;
   const filters=tab==='Decisions'?['Team decisions','Imported decisions']:unique(views[tab].flatMap(e=>tab==='Directory'?e.rows.map(source):[e.state])).sort();
   $('filter').replaceChildren(new Option(tab==='Directory'?'All sources':tab==='Suggestions'?'All customers':'All categories',''),...filters.map(x=>new Option(x,x)));
   if(filters.includes(previousFilter))$('filter').value=previousFilter;
@@ -294,7 +367,7 @@ function page(start){
 function evidence(rows,editable,cluster){
   const repeated=r=>cluster!=null&&r.customer&&rows.filter(x=>x.available&&x.customer===r.customer).length>1;
   return '<div class="scroll"><table><thead><tr>'+(editable?'<th></th>':'')+'<th>Source</th><th>Cinema</th><th>FFA</th><th>Status</th></tr></thead><tbody>'+rows.map(r=>
-    '<tr'+(r.available===false?' class="gone"':'')+'>'+(editable?'<td><input type="checkbox" value="'+Number(r.rowid)+'"'+(cluster==null?'':' data-cluster="'+Number(cluster)+'"'+(r.available?' checked':' disabled'))+' aria-label="Select '+escapeText(source(r)+' '+(r.theater_id||r.name))+'"></td>':'')+
+    '<tr'+(r.available===false?' class="gone"':'')+'>'+(editable?'<td><input type="checkbox" value="'+Number(r.rowid)+'"'+(cluster==null?'':' data-cluster="'+Number(cluster)+'"'+(!r.available?' disabled':r.preselected?' checked':''))+' aria-label="Select '+escapeText(source(r)+' '+(r.theater_id||r.name))+'"></td>':'')+
     '<td>'+escapeText(source(r))+'<small>'+escapeText(r.theater_id)+'</small>'+(repeated(r)?'<span class="tag warn">Duplicate customer</span>':'')+'</td><td><b>'+escapeText(r.name||'—')+'</b><small>'+escapeText(address(r))+'</small></td><td>'+escapeText(r.ffa??'—')+'<small>'+escapeText(r.origin)+'</small></td><td>'+escapeText(r.status)+'</td></tr>').join('')+'</tbody></table></div>';
 }
 function select(entry,button){
@@ -365,7 +438,7 @@ function recommendationDetail(entry,panel){
   const {assessment,clusters,uncertain}=entry, proposal=assessment.recommendation;
   panel.innerHTML+='<p class="muted">'+escapeText(entry.id)+' · '+escapeText(assessment.model)+' · '+escapeText(when(assessment.created_at))+'</p>'+
     '<p><span class="tag'+(assessment.confidence==='high'?'':' warn')+'">'+escapeText(entry.state)+'</span></p>'+
-    (entry.changed?'<p><span class="tag warn">Group changed since assessment</span> Greyed records are no longer in this group.</p>':'')+
+    (entry.changed?'<p><span class="tag warn">Group changed since assessment</span> Check the current evidence and select records manually. Greyed records are no longer in this group.</p>':'')+
     '<p>'+escapeText(proposal.reason)+'</p>'+
     (proposal.conflicts.length?'<ul>'+proposal.conflicts.map(c=>'<li>'+escapeText(c)+'</li>').join('')+'</ul>':'')+
     '<p class="muted">Each cluster is a proposal. An identity holds one record per customer, so untick duplicate customers before creating it.</p>';
@@ -397,12 +470,18 @@ async function load(action){
       saved=true;
       $('search').value='';
     }
-    const [result,assessments]=await Promise.all(['/api/state','/api/assessments'].map(url=>fetch(url,{cache:'no-store'})));
-    if(!result.ok)throw Error('Could not read the directory');
-    if(!assessments.ok)throw Error('Could not read AI recommendations');
-    prepare(await result.json(),await assessments.json());
+    // Consume each response immediately. The single-threaded host may be
+    // blocked writing the large directory until the browser reads its body.
+    const read=async (path,label)=>{
+      const result=await fetch('/api/'+path,{cache:'no-store'});
+      if(!result.ok)throw Error('Could not read '+label);
+      return result.json();
+    };
+    const [data,assessments,settings]=await Promise.all([
+      read('state','the directory'),read('assessments','AI recommendations'),read('progress','progress settings')
+    ]);
+    prepare(data,assessments,settings);
     message(saved?'Change saved. See Activity for the latest entry.':'');
-    $('grid').hidden=$('tools').hidden=false;
     $('grid').inert=$('tabs').inert=$('tools').inert=false;
   }catch(error){
     message((saved?'Change saved. ':'')+error.message+'. Refresh before continuing.',true);

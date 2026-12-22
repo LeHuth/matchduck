@@ -17,7 +17,8 @@ class ReviewServerTest(unittest.TestCase):
             db.executescript((root / script).read_text())
         db.executescript("""
             INSERT INTO match_groups VALUES (1,'inconsistent venue',NULL),
-                (2,'restricted evidence',NULL),(3,'conflicting numbers',NULL);
+                (2,'restricted evidence',NULL),(3,'conflicting numbers',NULL),
+                (4,'conflicting numbers',NULL);
             INSERT INTO records VALUES
                 (1,NULL,NULL,1234,'reference','single','{}'),
                 (1,'A','1',1234,'customer','hasNumber','{}'),
@@ -27,13 +28,19 @@ class ReviewServerTest(unittest.TestCase):
                 (2,'C','2',NULL,'','review','{}'),
                 (2,'D','2',NULL,'','review','{"decision":"reject"}'),
                 (3,'A','3',4567,'customer','hasNumber','{}'),
-                (3,'C','3',5678,'customer','hasNumber','{}');
+                (3,'C','3',5678,'customer','hasNumber','{}'),
+                (4,NULL,NULL,6789,'reference','single','{}'),
+                (4,NULL,NULL,7890,'reference','single','{}'),
+                (4,'A','4',6789,'manual','review','{}'),
+                (4,'B','4',NULL,'','review','{}'),
+                (4,'C','4',NULL,'','review','{}'),
+                (4,'D','4',NULL,'','review','{}');
         """)
         priority = call(db, "test", "directory_review_groups", {})
-        self.assertEqual([(g["group"], g["potentialFills"]) for g in priority], [(2, 2), (1, 1)])
-        self.assertEqual(len(call(db, "test", "directory_review_groups", {"scope": "all"})), 3)
+        self.assertEqual([(g["group"], g["potentialFills"]) for g in priority], [(4, 3), (2, 2), (1, 1)])
+        self.assertEqual(len(call(db, "test", "directory_review_groups", {"scope": "all"})), 4)
         counts = call(db, "test", "directory_review_progress", {})
-        self.assertEqual(counts["conflicting numbers"], {"pending": 0, "assessed": 0})
+        self.assertEqual(counts["conflicting numbers"], {"pending": 1, "assessed": 0})
 
     def test_stdio_review(self):
         root = Path(__file__).resolve().parent

@@ -13,6 +13,8 @@ interface TeamEvent extends Change {
   at: string;
   revision: number;
   targets: Target[];
+  /** An accepted number without an approved reference behind it, to show but never to offer. */
+  evidence?: { ffa: number; disputed: boolean; targets: Target[] };
 }
 interface Pending extends Change {
   type: "decide";
@@ -53,6 +55,16 @@ export function suggestions(current: string | null, theaterId?: string) {
           && (!theaterId || t.theaterId === theaterId)).map(t => ({ target: t.theaterId, event }))
       : []
   ).sort((a,b) => b.event.id - a.event.id);
+}
+
+export function peerEvidence(current: string | null, theaterId?: string) {
+  if (!current || !team.active) return [];
+  return [...latest.values()].flatMap(event => {
+    const { evidence } = event;
+    if (!evidence) return [];
+    return evidence.targets.filter(t => t.customer.toLowerCase() === current.toLowerCase()
+      && (!theaterId || t.theaterId === theaterId)).map(t => ({ target: t.theaterId, event, evidence }));
+  }).sort((a,b) => b.event.id - a.event.id);
 }
 
 function remember(event: TeamEvent) {
